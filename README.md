@@ -21,6 +21,7 @@
 | `assets/menus-zh.bin`、`assets/help-zh.bin` | 需要与 `src/web/*_layout.inc` 匹配。可按[汉化说明](docs/汉化说明.md)用自己的字体与图像重新制作，同时更新对应索引 |
 | `assets/fonts/NotoSansCJKjp-Regular.otf` | 动态文字使用的字体，参见 [OFL 与字体说明](assets/fonts/NOTICE.txt) |
 | `web/cap.svg`、`web/title.png` | 32 × 32 图标和 640 × 224 标题图，可自行制作替代图 |
+| `web/mushrooms.png` | 致谢页横幅中的六色蘑菇。可用 `python tools/banner.py` 和六张自己的 32 × 32 透明 PNG 生成，需安装 Pillow |
 | `web/dpad.webp` | 按[十字键说明](docs/十字键.md)用项目提供的 C++ 渲染器生成 |
 
 运行环境为 Emscripten 7.0.5、CMake 3.24+、Ninja、Python 3.10+。准备好本地资源后，在已激活 Emscripten 的 PowerShell 中执行以下命令。
@@ -31,6 +32,8 @@ python tools/serve.py --open
 ```
 
 `release/6kinoko-web.zip` 可解压后部署到静态主机，请保留完整目录和指纹文件名，并为 `.wasm` 配置 `application/wasm`。单文件 `release/6kinoko-offline.html` 供本地使用。开发构建使用 `./tools/build.ps1 -Channel dev`。浏览器检查脚本位于 `tools/`，需自行安装 `playwright-core`，默认通过 Edge 在本机回环地址运行。
+
+点网页左上角的滑杆图标或按 Esc，选择「制作与致谢」，即可查看原作署名和 GitHub 链接。按 Esc 返回设置，再按一次恢复游戏。
 
 ## 相关项目与署名
 

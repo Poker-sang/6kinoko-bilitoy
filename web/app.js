@@ -3,6 +3,7 @@
 const store=new SaveStore();
 const audio=new KinokoSound();
 const layer=byId('layer'),dialog=byId('message'),settings=byId('prefs');
+const credits=new Credits(settings,dismiss);
 const progress=byId('progress'),label=byId('loading');
 const STEP=16;
 let mod,heapKeys=0,ready=false,stopped=false,frameId=0;
@@ -68,6 +69,7 @@ function openSettings() {
   byId('close').focus({preventScroll:true});
 }
 function dismiss() {
+  credits.hide();
   layer.hidden=settings.hidden=dialog.hidden=true;
   document.activeElement?.blur();
   sync();
@@ -79,6 +81,7 @@ function message(title,body,action='继续游戏',fn=dismiss,cancel=null) {
   byId('accept').onclick=fn;
   byId('cancel').hidden=!cancel;
   byId('cancel').onclick=cancel;
+  credits.hide();
   layer.hidden=dialog.hidden=false;
   settings.hidden=true;
   sync();
@@ -235,7 +238,8 @@ document.addEventListener('keydown',e=>{
   if(e.code==='Escape' && !e.repeat) {
     if(!dialog.hidden){if(!byId('cancel').hidden)byId('cancel').click();return;}
     e.preventDefault();
-    if(settings.hidden)openSettings();else dismiss();
+    if(!credits.panel.hidden)credits.back();
+    else if(settings.hidden)openSettings();else dismiss();
     return;
   }
   if(!active()||e.target.closest?.('button,input,select'))return;

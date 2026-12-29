@@ -26,7 +26,13 @@ clean=source(js).replace(js.with_suffix('.data').as_posix(),'kinoko.data')
 clean=re.sub(r'([\'"])[A-Za-z]:/[^\'"\n]*?/runtime-builds/[^\'"\n]*/kinoko\.data\1',r'\1kinoko.data\1',clean)
 js.write_text(clean,encoding='utf-8',newline='\n')
 notices=['6kinoko · Browser port','Engine from 6kinoko-modern, based on ebc979db (Poker).',
-         'The game data is separate from the engine license.','']
+         '6kinoko-bilitoy: https://github.com/Poker-sang/6kinoko-bilitoy',
+         'Web port: Poker-sang (https://github.com/Poker-sang). Assistance: OpenAI Codex.',
+         '魔理沙と６つのキノコ / New Super Marisa Land © 2010 黄昏フロンティア (Twilight Frontier).',
+         'https://tasofro.net/6kinoko/index.html',
+         'Illustration: モタ. Music: うに, ziki_7. Touhou Project: 上海アリス幻樂団 / ZUN.',
+         'This is an unofficial browser port. The game artwork, audio and other game data',
+         'are separate from the engine license and belong to their respective owners.','']
 for path in ['LICENSE','pack/THIRD_PARTY.txt','assets/fonts/NOTICE.txt','assets/fonts/LICENSE',
              'third_party/boost-1.44.0/LICENSE_1_0.txt','third_party/libogg-1.3.6/COPYING',
              'third_party/libvorbis-1.3.7/COPYING','third_party/SDL3-3.4.16/LICENSE.txt',
@@ -94,7 +100,7 @@ print(dest.name,dest.stat().st_size,'bytes',hashlib.sha256(dest.read_bytes()).he
 if args.offline:
     page=source(web/'index.html')
     css=source(web/'shell.css')
-    for name in ('cap.svg','leaves.svg','title.png','dpad.webp'):
+    for name in ('cap.svg','leaves.svg','title.png','dpad.webp','mushrooms.png'):
         mime={'.png':'image/png','.svg':'image/svg+xml','.webp':'image/webp'}[Path(name).suffix]
         url=f'data:{mime};base64,'+encode((web/name).read_bytes())
         page=page.replace('./'+name,url)

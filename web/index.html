@@ -15,10 +15,13 @@
 <script defer src="./dpad.js"></script>
 <script defer src="./controls.js"></script>
 <script defer src="./background.js"></script>
+<script defer src="./credits.js"></script>
 <script defer src="./app.js"></script>
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/></symbol>
   <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h3m4 0h9M4 17h9m4 0h3"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></symbol>
   <symbol id="i-sound" viewBox="0 0 24 24"><path d="m3 9 4 0 5-4v14l-5-4H3Zm12.5-.5a5 5 0 0 1 0 7m3-10a9 9 0 0 1 0 13"/></symbol>
   <symbol id="i-silent" viewBox="0 0 24 24"><path d="m3 9 4 0 5-4v14l-5-4H3Zm13 1 5 5m0-5-5 5"/></symbol>
@@ -92,7 +95,47 @@
         <div class="actions"><button id="backup">导出存档</button><button id="restore">导入存档</button><input type="file" id="upload" hidden accept=".json,application/json"></div>
         <p id="note" role="status"></p>
       </div>
-      <footer><button id="resume" class="primary"><svg><use href="#i-play"/></svg>继续游戏</button></footer>
+      <footer><button id="show-credits" aria-haspopup="dialog"><svg><use href="#i-star"/></svg>制作与致谢</button><button id="resume" class="primary"><svg><use href="#i-play"/></svg>继续游戏</button></footer>
+    </section>
+    <section id="credits" role="dialog" aria-modal="true" aria-labelledby="credits-title" hidden>
+      <header>
+        <button id="credits-back" aria-label="返回设置"><svg><use href="#i-back"/></svg>设置</button>
+        <h2 id="credits-title">制作与致谢</h2>
+        <button id="credits-resume" aria-label="继续游戏"><svg><use href="#i-play"/></svg>继续</button>
+      </header>
+      <div id="credit-scroll">
+        <div class="credit-columns">
+          <section class="original" aria-label="原作">
+            <div class="credit-banner">
+              <div class="original-logo" role="img" lang="ja" aria-label="魔理沙と６つのキノコ · New Super Marisa Land"></div>
+              <img src="./mushrooms.png" width="252" height="40" alt="六个蘑菇" draggable="false">
+            </div>
+            <div class="credit-link author"><a href="https://tasofro.net/6kinoko/index.html" target="_blank" rel="noopener noreferrer" title="https://tasofro.net/6kinoko/index.html"><span>黄昏边境</span><small>原作官网</small></a><button class="copy-url" aria-label="复制原作官网链接" title="复制链接"><svg><use href="#i-copy"/></svg></button></div>
+            <p class="copyright" lang="ja">© 2010 黄昏フロンティア</p>
+            <dl class="original-staff">
+              <div><dt>插画</dt><dd lang="ja">モタ</dd></div>
+              <div><dt>音乐</dt><dd lang="ja">うに、ziki_7</dd></div>
+              <div><dt>东方原作</dt><dd lang="ja">上海アリス幻樂団 <span>／ ZUN</span></dd></div>
+            </dl>
+          </section>
+          <section class="web-staff" aria-label="网页移植和相关项目">
+            <h3>网页移植</h3>
+            <div class="credit-link author"><a href="https://github.com/Poker-sang" target="_blank" rel="noopener noreferrer" title="https://github.com/Poker-sang"><span>Poker-sang</span><small>GitHub 主页</small></a><button class="copy-url" aria-label="复制Poker-sang 主页链接" title="复制链接"><svg><use href="#i-copy"/></svg></button></div>
+            <div class="codex"><span>OpenAI Codex</span><small>开发与汉化协助</small></div>
+            <h3>项目源码</h3>
+            <div class="credit-link current-repo"><a href="https://github.com/Poker-sang/6kinoko-bilitoy" target="_blank" rel="noopener noreferrer" title="https://github.com/Poker-sang/6kinoko-bilitoy"><span>6kinoko-bilitoy</span><small>本项目</small></a><button class="copy-url" aria-label="复制6kinoko-bilitoy链接" title="复制链接"><svg><use href="#i-copy"/></svg></button></div>
+            <div class="credit-link"><a href="https://github.com/Poker-sang/6kinoko-modern" target="_blank" rel="noopener noreferrer" title="https://github.com/Poker-sang/6kinoko-modern"><span>6kinoko-modern</span><small>跨平台引擎</small></a><button class="copy-url" aria-label="复制6kinoko-modern链接" title="复制链接"><svg><use href="#i-copy"/></svg></button></div>
+            <div class="credit-link"><a href="https://github.com/Poker-sang/6kinoko-rebuild" target="_blank" rel="noopener noreferrer" title="https://github.com/Poker-sang/6kinoko-rebuild"><span>6kinoko-rebuild</span><small>引擎重建</small></a><button class="copy-url" aria-label="复制6kinoko-rebuild链接" title="复制链接"><svg><use href="#i-copy"/></svg></button></div>
+            <div class="credit-link"><a href="https://github.com/Poker-sang/6kinoko-tas" target="_blank" rel="noopener noreferrer" title="https://github.com/Poker-sang/6kinoko-tas"><span>6kinoko-tas</span><small>TAS 编辑器</small></a><button class="copy-url" aria-label="复制6kinoko-tas链接" title="复制链接"><svg><use href="#i-copy"/></svg></button></div>
+          </section>
+        </div>
+        <p class="rights"><span>本项目为非官方网页移植。</span><span>原作素材的版权归各自权利人所有。</span></p>
+      </div>
+      <div id="credit-feedback" hidden>
+        <span role="status" id="credit-status"></span>
+        <input id="credit-url" aria-label="长按复制网址" type="text" readonly hidden>
+        <button id="credit-clear" aria-label="收起链接"><svg><use href="#i-close"/></svg></button>
+      </div>
     </section>
     <section id="message" role="alertdialog" aria-modal="true" aria-labelledby="msg-title" hidden>
       <img src="./cap.svg" alt=""><h2 id="msg-title"></h2><p id="msg-body"></p>
