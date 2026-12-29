@@ -1,0 +1,64 @@
+#include "kinoko/act_host.h"
+#include "kinoko/act_runtime.h"
+#include "kinoko/legacy_method_entries.h"
+#include "kinoko/map_chip_cache.hpp"
+#include "kinoko/map_layout_records.hpp"
+#include "kinoko/memory_access.hpp"
+#include "kinoko/native_buffer.h"
+#include <new>
+#include <vector>
+
+extern "C" int32_t __fastcall kinoko_method_map_set_layer(
+    KinokoActLayout* layout, void*, KinokoActLayer* layer) {
+    constexpr int32_t fail = static_cast<int32_t>(0x80004005u);
+    if (!layout || !layer) return fail;
+    try {
+        using namespace kinoko::map;
+        const LayoutView map(layout);
+        auto *owner = layer;
+        auto *resource = LayerView(owner).get(&LayerRecord::resource);
+        map.set(&LayoutRecord::cached_chip_resource, static_cast<KinokoActResource *>(nullptr));
+        if (!resource || map.get(&LayoutRecord::suppress_next_binding)) {
+            // Original one-shot suppression is distinct from an invalid type.
+            map.set(&LayoutRecord::suppress_next_binding, uint8_t{0});
+        } else {
+            if (kinoko::memory::load<const unsigned char*>(resource) != kinoko_act_host_symbols()->chip_resource_vtable)
+                return fail;
+            map.set(&LayoutRecord::cached_chip_resource, resource);
+            // Source MCD loading already loads each texture once. The original
+            // sorted/unique texture preload therefore needs no second acquire.
+            kinoko::map::rebuild_chip_index(layout);
+        }
+        map.set(&LayoutRecord::owning_layer, owner);
+        auto chip_range = map.get(&LayoutRecord::chip_references);
+        chip_range.end = chip_range.begin;
+        map.set(&LayoutRecord::chip_references, chip_range);
+        if (!map.get(&LayoutRecord::cached_chip_resource)) return 0;
+        const auto placements = map.get(&LayoutRecord::placements);
+        const auto count = checked_buffer_count(placements);
+        if (!count || *count > 0x10000) return fail;
+        const auto data = kinoko::act::chip_resource(resource).data.get();
+        if (!data && *count) return fail;
+        std::vector<const ChipDefinition*> chip_refs;
+        std::vector<kinoko_mcd_texture*> texture_refs;
+        // 434380 clears only the chip-reference vector; texture refs append.
+        const auto textures = map.get(&LayoutRecord::texture_references);
+        const auto texture_count = checked_buffer_count(textures);
+        if (!texture_count || *texture_count > 0x10000) return fail;
+        if (*texture_count) texture_refs.assign(textures.begin, textures.end);
+        chip_refs.reserve(*count);
+        texture_refs.reserve(texture_refs.size() + *count);
+        for (int32_t i = 0; i < *count; ++i) {
+            const auto id = PlacementView(placements.begin + i).get(&Placement::chip_id);
+            auto* chip = kinoko_mcd_find_chip(data, id);
+            auto* texture = chip ? kinoko_mcd_find_texture(data, ChipView(chip->bytes).get(&ChipDefinition::texture_id)) : nullptr;
+            chip_refs.push_back(chip ? reinterpret_cast<const ChipDefinition*>(chip->bytes) : nullptr);
+            texture_refs.push_back(texture);
+        }
+        kinoko_native_buffer_replace(map.bytes(&LayoutRecord::chip_references), chip_refs.data(),
+            static_cast<uint32_t>(chip_refs.size()*sizeof(chip_refs.front())));
+        kinoko_native_buffer_replace(map.bytes(&LayoutRecord::texture_references), texture_refs.data(),
+            static_cast<uint32_t>(texture_refs.size()*sizeof(texture_refs.front())));
+        return 0;
+    } catch (...) { return fail; }
+}

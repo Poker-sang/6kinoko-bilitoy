@@ -1,0 +1,8 @@
+Kinoko UI JP, derived from Noto Sans CJK JP Regular.
+© 2014-2021 Adobe (http://www.adobe.com/).
+Subset for 6kinoko-modern. Only CP932-mapped glyphs are retained. Layout tables and hinting have been removed. The original asset filename is retained for lookup by the game. See LICENSE.
+
+The local Simplified and Traditional Chinese menu artwork was rasterized
+using A-OTF 竹 Std B (Take Std B) and custom additional glyphs. The original
+and modified Take font files are not distributed. The above OFL applies to
+the Noto-derived dynamic text font only.

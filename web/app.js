@@ -1,0 +1,282 @@
+(() => {
+'use strict';
+const store=new SaveStore();
+const audio=new KinokoSound();
+const layer=byId('layer'),dialog=byId('message'),settings=byId('prefs');
+const progress=byId('progress'),label=byId('loading');
+const STEP=16;
+let mod,heapKeys=0,ready=false,stopped=false,frameId=0;
+let previous=0,elapsed=STEP,wait=0,ticks=0,tipId=0;
+let frozen=false;
+const background=new BackgroundPause({
+  ready:()=>ready&&!stopped,
+  shouldPause:()=>ticks>0 && layer.hidden,
+  sleep(lost) {
+    mod._k6_gpu_suspend(lost?1:0);
+    audio.trim();
+    rocker.suspend();
+  },
+  wake() {
+    rocker.suspended=false;
+    layout();
+    return mod._k6_gpu_resume();
+  },
+  sync
+});
+const fullscreen=()=>!!(document.fullscreenElement||document.webkitFullscreenElement);
+const active=()=>ready&&!frozen&&!stopped;
+function icon(id,name,text) {
+  const el=byId(id);
+  el.querySelector('use').setAttribute('href','#i-'+name);
+  el.setAttribute('aria-label',text);
+  el.title=text;
+}
+function toast(text,delay=2100) {
+  clearTimeout(tipId);
+  const tip=byId('tip');
+  tip.textContent=text;
+  tip.hidden=false;
+  tipId=setTimeout(()=>tip.hidden=true,delay);
+}
+function sync() {
+  frozen=background.blocked||!layer.hidden;
+  pad.clear();
+  previous=0;
+  elapsed=STEP;
+  if(ready)audio.pause(frozen||stopped);
+  if(!active()) {cancelAnimationFrame(frameId);frameId=0;}
+  else if(!frameId) frameId=requestAnimationFrame(draw);
+}
+function applyLanguage() {
+  mod._k6_menu_language(({ja:0,zh:1,hant:2})[prefs.menuLanguage]);
+}
+function openSettings() {
+  if(!layer.hidden || !ready || stopped)return;
+  byId('menuLanguage').value=prefs.menuLanguage;
+  for(const k of ['padSize','padStyle'])byId(k).value=prefs[k];
+  for(const k of ['gamepad','autoRun','strictDown','slide','crisp','vibrate'])byId(k).checked=prefs[k];
+  byId('vibrate').parentElement.hidden=!navigator.vibrate;
+  byId('scaleValue').textContent=prefs.padSize+'%';
+  const slots=Object.keys(store.files).filter(n=>n.startsWith('marisa')).map(n=>n[6]).sort();
+  byId('save-status').textContent=store.persistent ?
+    (slots.length?'本地已有存档 '+slots.join('、'):'此浏览器还没有存档'):'仅保留到本页关闭，请及时导出';
+  byId('note').textContent='';
+  layer.hidden=settings.hidden=false;
+  dialog.hidden=true;
+  sync();
+  byId('scroll').scrollTop=0;
+  byId('close').focus({preventScroll:true});
+}
+function dismiss() {
+  layer.hidden=settings.hidden=dialog.hidden=true;
+  document.activeElement?.blur();
+  sync();
+}
+function message(title,body,action='继续游戏',fn=dismiss,cancel=null) {
+  byId('msg-title').textContent=title;
+  byId('msg-body').textContent=body;
+  byId('accept').textContent=action;
+  byId('accept').onclick=fn;
+  byId('cancel').hidden=!cancel;
+  byId('cancel').onclick=cancel;
+  layer.hidden=dialog.hidden=false;
+  settings.hidden=true;
+  sync();
+  byId(cancel?'cancel':'accept').focus({preventScroll:true});
+}
+function stop(title,body) {
+  if(stopped)return;
+  stopped=true;
+  byId('intermission').hidden=true;
+  message(title,body,'重新载入',()=>location.reload());
+}
+function fail(error) {
+  if(stopped)return;
+  console.error(error);
+  const reason=String(error?.message||error);
+  let detail=reason.slice(0,220);
+  if(location.protocol==='file:')detail='请通过项目的本地服务器打开，直接双击网页无法加载游戏资源。';
+  else if(reason.includes('WebGL'))detail='请启用浏览器硬件加速，或换用支持 WebGL 2 的浏览器重新打开。';
+  else if(/WebAssembly|compile|CompileError/i.test(reason))detail='请升级浏览器或手机系统 WebView，当前环境无法运行此 WebAssembly 模块。';
+  stop('游戏加载或运行失败',detail);
+}
+function updateSound() {
+  audio.mute(prefs.muted);
+  icon('sound',prefs.muted?'silent':'sound',prefs.muted?'开启声音':'静音');
+  byId('sound').setAttribute('aria-pressed',String(prefs.muted));
+}
+function updateAuto() {
+  const on=prefs.autoRun;
+  byId('auto').setAttribute('aria-checked',String(on));
+  byId('auto').title=on?'常跑已开启，点按切换到手动':'常跑已关闭，点按开启';
+  byId('run').querySelector('b').textContent=on?'动作':'奔跑';
+  byId('run').setAttribute('aria-label',on?'临时松开跑键，抬手重新按下':'跑、攻击或搬运');
+  byId('slideRow').hidden=on;
+  byId('runHelp').hidden=!on;
+  byId('autoRun').checked=on;
+}
+function userGesture(){
+  if(!audio.ctx || audio.ctx.state!=='running')audio.unlock();
+}
+function updateFull() {
+  icon('full',fullscreen()?'exit':'full',fullscreen()?'退出全屏':'全屏');
+  layout();
+}
+async function toggleFull() {
+  try {
+    const target=document.documentElement;
+    if(fullscreen()) await (document.exitFullscreen||document.webkitExitFullscreen).call(document);
+    else if(target.requestFullscreen||target.webkitRequestFullscreen)
+      await (target.requestFullscreen||target.webkitRequestFullscreen).call(target);
+    else {toast('当前浏览器不支持全屏，可用旋转键横向游玩');return;}
+    updateFull();
+  } catch(_) {toast('当前页面未开放全屏，可用旋转键横向游玩');}
+}
+function draw(now) {
+  frameId=0;
+  if(!active())return;
+  const dt=previous?now-previous:0;
+  previous=now;
+  // A long decode, orientation switch or a resumed tab must never inject a
+  // burst of catch-up moves. A high refresh display still advances at 16 ms.
+  elapsed+=dt>90?STEP:clamp(dt,0,STEP*3);
+  try {
+    let steps=0;
+    while(elapsed+.01>=STEP+wait && steps<3 && active()) {
+      elapsed-=STEP+wait;
+      wait=mod._k6_frame(pad.sample(mod.HEAPU8,heapKeys,
+        pad.virtual && mod._k6_playing()));
+      ticks++;steps++;
+      if(wait<0) {
+        stop('游戏已结束','已保存的进度会在下次打开时读取。');
+        return;
+      }
+    }
+    if(steps===3 && elapsed>=STEP)elapsed%=STEP;
+    if(active())frameId=requestAnimationFrame(draw);
+  } catch(error){fail(error);}
+}
+function eventAction(code,handler) {
+  byId(code).addEventListener('click',e=>{
+    handler(e);
+    if(e.currentTarget===document.activeElement)e.currentTarget.blur();
+  });
+}
+store.readPrefs(prefs);
+updateAuto();
+updateSound();
+layout();
+store.onChange=(name,saved)=>{
+  if(!saved)toast('浏览器未能保存，请在设置中导出存档',4000);
+  else if(name!=='keyconfig.dat')toast('已保存 · '+name[6],1300);
+};
+eventAction('rotate',()=>{pad.rotated=!pad.rotated;layout();});
+eventAction('full',toggleFull);
+eventAction('sound',()=>{prefs.muted=!prefs.muted;updateSound();store.savePrefs(prefs);});
+eventAction('options',openSettings);
+eventAction('auto',()=>{
+  if(!active())return;
+  prefs.autoRun=!prefs.autoRun;
+  pad.virtual=true;
+  updateAuto();
+  store.savePrefs(prefs);
+  if(prefs.vibrate)navigator.vibrate?.(9);
+});
+eventAction('close',dismiss);
+eventAction('resume',dismiss);
+byId('menuLanguage').addEventListener('change',e=>{
+  prefs.menuLanguage=e.target.value;
+  applyLanguage();
+  store.savePrefs(prefs);
+});
+for(const name of ['gamepad','autoRun','strictDown','slide','crisp','vibrate','padStyle','padSize']){
+  byId(name).addEventListener('input',e=>{
+    prefs[name]=name==='padSize'?Number(e.target.value):name==='padStyle'?e.target.value:e.target.checked;
+    byId('scaleValue').textContent=prefs.padSize+'%';
+    store.savePrefs(prefs);
+    if(name==='vibrate' && prefs.vibrate) navigator.vibrate?.(15);
+    if(name==='autoRun')updateAuto();
+    layout();
+  });
+}
+eventAction('backup',()=>{
+  try { store.backup();byId('note').textContent='已请求下载备份，请确认文件已保存。'; }
+  catch(e) {byId('note').textContent=e.message;}
+});
+eventAction('restore',()=>byId('upload').click());
+byId('upload').addEventListener('change',async e=>{
+  const file=e.target.files?.[0];
+  if(!file)return;
+  e.target.value='';
+  try {
+    const files=await store.parse(file);
+    const names=Object.keys(files).map(n=>n==='keyconfig.dat'?'按键设置':'存档 '+n[6]);
+    if(settings.hidden)return;
+    message('导入备份','将替换'+names.join('、')+'，随后重新载入游戏。未保存的游玩进度会丢失。','确认导入',()=>{
+      try {store.restore(files);location.reload();}
+      catch(error){message('导入失败',error.message);}
+    },()=>{dismiss();openSettings();});
+  } catch(_) {byId('note').textContent='文件无法读取，请选择此游戏导出的完整 JSON 备份。';}
+});
+addEventListener('resize',layout);
+addEventListener('orientationchange',()=>{pad.rotated=false;layout();});
+for(const name of ['fullscreenchange','webkitfullscreenchange'])document.addEventListener(name,updateFull);
+addEventListener('blur',()=>{pad.clear(true);previous=0;});
+document.addEventListener('contextmenu',e=>{if(layer.hidden)e.preventDefault();});
+document.addEventListener('dragstart',e=>e.preventDefault());
+for(const [event,phase] of [['pointerdown','down'],['pointermove','move'],['pointerup','up'],['pointercancel','cancel'],['lostpointercapture','cancel']]) {
+  document.addEventListener(event,e=>{
+    if(phase==='down')userGesture();
+    if(active())pad.pointer(e,phase);
+  },{passive:false});
+}
+document.addEventListener('keydown',e=>{
+  if(!e.repeat)userGesture();
+  if(e.code==='Escape' && !e.repeat) {
+    if(!dialog.hidden){if(!byId('cancel').hidden)byId('cancel').click();return;}
+    e.preventDefault();
+    if(settings.hidden)openSettings();else dismiss();
+    return;
+  }
+  if(!active()||e.target.closest?.('button,input,select'))return;
+  if(e.code==='KeyF' && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey){toggleFull();return;}
+  pad.key(e,true);
+});
+document.addEventListener('keyup',e=>{if(active())pad.key(e,false);});
+
+async function boot() {
+  if(location.protocol==='file:')throw Error('file:');
+  if(typeof WebAssembly==='undefined')throw Error('WebAssembly');
+  if(typeof Kinoko!=='function')throw Error('无法加载 kinoko.js，请检查部署包。');
+  mod=await Kinoko({
+    canvas:byId('screen'),sound:audio,
+    setStatus(text) {
+      const match=/\((\d+)\/(\d+)\)/.exec(text);
+      if(match) {
+        const pct=clamp(Math.floor(100*Number(match[1])/Number(match[2])),0,100);
+        progress.style.width=pct+'%';
+        label.textContent=pct===100?'正在启动':'正在加载 '+pct+'%';
+      }
+    },
+    onMessage(error,title,body){ if(error)fail(Error(title+' · '+body));else message(title,body); },
+    onSaved(path,fs){store.commit(path,fs);},
+    onAbort:fail
+  });
+  audio.module=mod;
+  applyLanguage();
+  store.mount(mod.FS);
+  if(mod._k6_boot())throw Error('无法启动游戏引擎，请确认数据文件完整并启用 WebGL 2。');
+  heapKeys=mod._k6_keys();
+  if(mod._k6_input) {
+    // Only development builds expose this readback hook.
+    window.inspectGame=()=>({mod,audio,pad,ticks,store,layout:pad.screen,frozen});
+  }
+  ready=true;
+  byId('boot').hidden=true;
+  background.update();
+  sync();
+  if(!store.persistent)toast('浏览器限制了存储，请手动导出进度',4200);
+  else if(store.damaged)toast('本地备份无法读取，请尝试从设置恢复',4200);
+}
+boot().catch(fail);
+})();

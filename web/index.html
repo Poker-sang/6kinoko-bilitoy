@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#112a29">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title lang="ja">魔理沙と6つのキノコ · New Super Marisa Land</title>
+<link rel="icon" href="./cap.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./shell.css">
+<script defer src="./kinoko.js"></script>
+<script defer src="./sound.js"></script>
+<script defer src="./storage.js"></script>
+<script defer src="./dpad.js"></script>
+<script defer src="./controls.js"></script>
+<script defer src="./background.js"></script>
+<script defer src="./app.js"></script>
+</head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h3m4 0h9M4 17h9m4 0h3"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></symbol>
+  <symbol id="i-sound" viewBox="0 0 24 24"><path d="m3 9 4 0 5-4v14l-5-4H3Zm12.5-.5a5 5 0 0 1 0 7m3-10a9 9 0 0 1 0 13"/></symbol>
+  <symbol id="i-silent" viewBox="0 0 24 24"><path d="m3 9 4 0 5-4v14l-5-4H3Zm13 1 5 5m0-5-5 5"/></symbol>
+  <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5"/></symbol>
+  <symbol id="i-exit" viewBox="0 0 24 24"><path d="M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5"/></symbol>
+  <symbol id="i-rotate" viewBox="0 0 24 24"><rect x="7" y="3.5" width="10" height="17" rx="2" transform="rotate(-42 12 12)"/><path d="M3 14v5h5M21 10V5h-5"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path stroke-width="3.6" d="M8 6v12m8-12v12"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="m12 1 3.3 7.1 7.7 1-5.6 5.4L19 22l-7-3.8L5 22l1.6-7.5L1 9l7.7-.9Z"/></symbol>
+  <symbol id="i-jump" viewBox="0 0 24 24"><path stroke-width="2.8" d="M5 11 12 4l7 7m-7-6v12M7 21h10"/></symbol>
+  <symbol id="i-run" viewBox="0 0 24 24"><path stroke-width="3" d="m4 5 7 7-7 7m9-14 7 7-7 7"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="m6 4 13 8-13 8Z"/></symbol>
+</svg>
+<main id="shell" class="portrait">
+  <div class="engraving" aria-hidden="true"></div>
+  <h1 class="brand" lang="ja" aria-label="魔理沙と6つのキノコ"><img src="./cap.svg" alt="" draggable="false"><span class="original-logo"></span></h1>
+  <section id="display" aria-label="游戏画面">
+    <canvas width="640" height="480" id="screen" tabindex="-1" aria-label="魔理沙与六个蘑菇，方向键移动，Z 跳跃，X 跑或攻击，C 使用道具，A 暂停"></canvas>
+    <div id="boot" role="status">
+      <div class="original-logo" role="img" lang="ja" aria-label="魔理沙と6つのキノコ"></div>
+      <div class="meter"><div id="progress"></div></div>
+      <span id="loading">正在加载</span>
+    </div>
+  </section>
+  <div class="system left-system">
+    <button id="options" class="icon" aria-label="操作与设置" title="操作与设置"><svg><use href="#i-settings"/></svg></button>
+    <button id="sound" class="icon" aria-label="静音" title="静音"><svg><use href="#i-sound"/></svg></button>
+  </div>
+  <div class="system right-system">
+    <button id="rotate" class="icon" aria-label="旋转画面" title="旋转画面"><svg><use href="#i-rotate"/></svg></button>
+    <button id="full" class="icon" aria-label="全屏" title="全屏"><svg><use href="#i-full"/></svg></button>
+  </div>
+  <div class="stripe" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <section id="panel" aria-label="虚拟手柄">
+    <div id="stick" aria-label="八方向摇杆" role="group">
+      <div class="well" aria-hidden="true">
+        <i class="north"></i><i class="south"></i><i class="east"></i><i class="west"></i>
+        <div class="knob"><span></span></div>
+      </div>
+      <canvas class="rocker" aria-hidden="true" width="1" height="1" data-atlas="./dpad.webp"></canvas>
+    </div>
+    <button class="key jump" data-key="16" id="jump" aria-label="跳跃或确认"><span><svg><use href="#i-jump"/></svg><b>跳跃</b></span></button>
+    <button class="key run" data-key="32" id="run" aria-label="跑、攻击或搬运"><span><svg><use href="#i-run"/></svg><b>奔跑</b></span></button>
+    <button class="key item" data-key="64" id="item" aria-label="使用道具"><span><svg><use href="#i-star"/></svg><b>道具</b></span></button>
+    <button class="pause" data-key="128" id="pause" aria-label="游戏内暂停"><svg><use href="#i-pause"/></svg><b>暂停</b></button>
+    <button id="auto" role="switch" aria-checked="true" aria-label="触屏常跑"><i></i><b>常跑</b></button>
+  </section>
+  <div class="tip" id="tip" role="status" hidden></div>
+  <div id="layer" hidden>
+    <section id="prefs" role="dialog" aria-modal="true" aria-labelledby="pref-title" hidden>
+      <header><h2 id="pref-title"><img src="./cap.svg" alt="">操作与设置</h2><button class="icon" id="close" aria-label="继续游戏"><svg><use href="#i-close"/></svg></button></header>
+      <div id="scroll">
+        <section class="guide">
+          <div><kbd>方向</kbd>移动与选关</div><div><kbd>Z</kbd>跳跃或确认</div>
+          <div><kbd>X</kbd>跑、攻击、搬运</div><div><kbd>C</kbd>使用道具</div>
+          <div><kbd>A</kbd>游戏内暂停</div><div><kbd>Esc</kbd>打开或关闭设置</div>
+          <p>选好存档，出门向右走。在红气球处按跳跃进入第一关。</p>
+        </section>
+        <div class="row"><label for="menuLanguage">菜单与帮助</label><select id="menuLanguage"><option value="zh">简体中文</option><option value="hant">繁體中文</option><option value="ja">日本語</option></select></div>
+        <div class="row"><label for="padStyle">方向控制</label><select id="padStyle"><option value="stick">摇杆</option><option value="cross">十字键</option></select></div>
+        <div class="row"><label for="padSize">按键大小</label><input type="range" id="padSize" min="80" max="120" step="5"><output id="scaleValue"></output></div>
+        <label class="row">防误蹲<small>向下多推一点才会蹲下</small><input id="strictDown" type="checkbox"></label>
+        <label class="row">常跑<small>触屏进关后自动按住 X</small><input id="autoRun" type="checkbox"></label>
+        <p class="help" id="runHelp">左手控制方向，右手只需跳跃。按住黄色动作键可松开 X，抬手重新按下。要放下物品后持续步行，请关闭常跑。</p>
+        <label class="row" id="slideRow">滑动跑跳<small>按住奔跑，滑到跳跃时保持跑键</small><input id="slide" type="checkbox"></label>
+        <label class="row">触摸振动<input id="vibrate" type="checkbox"></label>
+        <label class="row">显示手柄<input id="gamepad" type="checkbox"></label>
+        <label class="row">锐利像素<input id="crisp" type="checkbox"></label>
+        <div class="row"><span>存档</span><small id="save-status">保存在此浏览器</small></div>
+        <p class="help">第一关通关后，在地图上向下进入香霖堂。攒够 50 颗星，跳起顶紫色 SAVE 方块就能保存。导出只包含游戏已经保存的进度。</p>
+        <div class="actions"><button id="backup">导出存档</button><button id="restore">导入存档</button><input type="file" id="upload" hidden accept=".json,application/json"></div>
+        <p id="note" role="status"></p>
+      </div>
+      <footer><button id="resume" class="primary"><svg><use href="#i-play"/></svg>继续游戏</button></footer>
+    </section>
+    <section id="message" role="alertdialog" aria-modal="true" aria-labelledby="msg-title" hidden>
+      <img src="./cap.svg" alt=""><h2 id="msg-title"></h2><p id="msg-body"></p>
+      <div class="actions"><button id="cancel" hidden>取消</button><button class="primary" id="accept">继续游戏</button></div>
+    </section>
+  </div>
+  <aside id="intermission" role="dialog" aria-modal="true" aria-labelledby="hold-title" hidden>
+    <div class="hold-card">
+      <h2 id="hold-title" role="status">游戏已暂停</h2>
+      <p id="hold-detail" hidden></p>
+      <button class="primary" id="continue-play"><svg><use href="#i-play"/></svg>继续游戏</button>
+      <button id="hold-reload" hidden>重新载入</button>
+    </div>
+  </aside>
+</main>
+<noscript>本游戏需要启用 JavaScript 和 WebAssembly。</noscript>
+</body></html>

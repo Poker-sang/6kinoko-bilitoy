@@ -1,0 +1,47 @@
+# 6kinoko-bilitoy
+
+《魔理沙と６つのキノコ》（New Super Marisa Land）的非官方网页移植。用 Emscripten 将 [6kinoko-modern](https://github.com/Poker-sang/6kinoko-modern) 的 C++ 引擎和 Squirrel 2.2.2 编译为 WebAssembly，配合 WebGL 2 和 Web Audio 运行。手机、平板和电脑共用一套引擎，画面保持原作的 640 × 480。
+
+**此仓库公开源代码，不提供游戏资源、存档或可玩包。** 首次公开时从源码快照建立独立历史。原版资料见黄昏边境的[作品页](https://tasofro.net/6kinoko/index.html)。
+
+## 网页版
+
+- 触屏默认使用八向摇杆和常跑，也可以切换[十字键](docs/十字键.md)。支持键盘和标准手柄。横竖屏切换不会扩大关卡视野。
+- [菜单和帮助](docs/汉化说明.md)支持简体中文、繁體中文和原版日文。标题、关卡、演出和原版片尾保持原文。
+- [切到后台](docs/后台恢复.md)会暂停运行并释放可重建缓存。原生存档仍由游戏决定写入时机。网页将各槽位的 DAT 字节和按键配置用 Base64 封装到一份 JSON 备份中，可从设置导入和导出。
+- 部署包是静态网站，可以挂在子目录。无需后端服务、跨源隔离或 SharedArrayBuffer。请使用支持 WebAssembly 异常处理和 WebGL 2 的浏览器。
+
+## 构建准备
+
+请在本地准备有权使用的资源，不要将下列文件提交到 Git。本项目引用的资源布局与原版 Windows 的 DAT 不同，不能通过改扩展名来转换。
+
+| 本地输入 | 说明 |
+| --- | --- |
+| `assets/6kinoko.bin` | K6PACK04 格式的 A、B、C 合并资源包，可用 `-Bundle` 另行指定。仓库没有原始 DAT、合并包或其下载地址 |
+| `assets/menus-zh.bin`、`assets/help-zh.bin` | 需要与 `src/web/*_layout.inc` 匹配。可按[汉化说明](docs/汉化说明.md)用自己的字体与图像重新制作，同时更新对应索引 |
+| `assets/fonts/NotoSansCJKjp-Regular.otf` | 动态文字使用的字体，参见 [OFL 与字体说明](assets/fonts/NOTICE.txt) |
+| `web/cap.svg`、`web/title.png` | 32 × 32 图标和 640 × 224 标题图，可自行制作替代图 |
+| `web/dpad.webp` | 按[十字键说明](docs/十字键.md)用项目提供的 C++ 渲染器生成 |
+
+运行环境为 Emscripten 7.0.5、CMake 3.24+、Ninja、Python 3.10+。准备好本地资源后，在已激活 Emscripten 的 PowerShell 中执行以下命令。
+
+```powershell
+./tools/build.ps1 -Offline
+python tools/serve.py --open
+```
+
+`release/6kinoko-web.zip` 可解压后部署到静态主机，请保留完整目录和指纹文件名，并为 `.wasm` 配置 `application/wasm`。单文件 `release/6kinoko-offline.html` 供本地使用。开发构建使用 `./tools/build.ps1 -Channel dev`。浏览器检查脚本位于 `tools/`，需自行安装 `playwright-core`，默认通过 Edge 在本机回环地址运行。
+
+## 相关项目与署名
+
+| 项目 | 说明 |
+| --- | --- |
+| [6kinoko-rebuild](https://github.com/Poker-sang/6kinoko-rebuild) | 原生引擎重建 |
+| [6kinoko-modern](https://github.com/Poker-sang/6kinoko-modern) | 跨平台引擎，本移植基于 `ebc979db` |
+| [6kinoko-tas](https://github.com/Poker-sang/6kinoko-tas) | TAS 编辑器 |
+
+原作游戏 © 2010 [黄昏フロンティア（黄昏边境）](https://tasofro.net/6kinoko/index.html)。插画由モタ绘制，音乐作者为うに和 ziki_7。东方 Project 原作为上海アリス幻樂団（ZUN）。
+
+网页移植与维护由 [Poker-sang](https://github.com/Poker-sang) 主导。OpenAI Codex 协助移植、中文排版和验证。本项目与原作社团无隶属关系。
+
+本项目的自有代码采用 [MIT 许可](LICENSE)。第三方代码保留各自许可证，另见 [第三方说明](pack/THIRD_PARTY.txt)。游戏程序素材、图像、角色、音乐和字体等权利归各自权利人所有，代码许可不授予相应素材的再分发权。

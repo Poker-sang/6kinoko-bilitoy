@@ -1,0 +1,83 @@
+// Exercise the deployment, including file://, with no testing exports.
+const run=require('./harness.cjs');
+const assert=require('node:assert/strict');
+const {pathToFileURL}=require('node:url');
+run(async({browser,open,errors,out,path})=>{
+  let page;
+  if(process.argv[2]){
+    page=await browser.newPage({offline:true,hasTouch:true,viewport:{width:844,height:390},isMobile:true});
+    page.on('pageerror',e=>{console.error(e.stack.slice(0,400));errors.push(String(e));});
+    page.on('console',m=>{if(['error','warning'].includes(m.type()))console.log(m.type(),m.text().slice(0,200));});
+    page.on('request',r=>{if(/^http/.test(r.url()))errors.push('remote '+r.url());});
+    await page.goto(pathToFileURL(path.resolve(process.argv[2])).href);
+  } else page=await open({viewport:{width:844,height:390},hasTouch:true,isMobile:true});
+  const shot=n=>page.screenshot({path:path.join(out,n+'.png')});
+  await page.waitForFunction(()=>document.querySelector('#boot').hidden || !document.querySelector('#message').hidden,null,{timeout:24000});
+  assert.equal(await page.locator('#message').isVisible(),false,await page.locator('#msg-body').innerText());
+  const tap=async(selector,ms=66)=>{
+    const box=await page.locator('#'+selector).boundingBox();
+    await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
+    await page.mouse.down();await page.waitForTimeout(ms);await page.mouse.up();
+  };
+  await page.waitForTimeout(700);await shot('opening');
+  await page.locator('#options').tap();
+  assert.deepEqual(await page.locator('#menuLanguage option').evaluateAll(a=>a.map(item=>item.value)),['zh','hant','ja']);
+  assert.equal(await page.inputValue('#padStyle'),'stick');
+  await page.selectOption('#padStyle','cross');await page.locator('#resume').tap();
+  const cap=page.locator('#stick.modeled .rocker');
+  await cap.waitFor();
+  const rest=await cap.evaluate(e=>e.toDataURL());
+  await tap('jump');
+  await page.waitForTimeout(2950);await tap('jump');
+  await page.waitForTimeout(1820);await shot('title');
+  await tap('jump');await page.waitForTimeout(2700);await shot('map');
+  const stick=await page.locator('#stick').boundingBox();
+  await page.mouse.move(stick.x+stick.width*.84,stick.y+stick.height/2);
+  await page.mouse.down();await page.waitForTimeout(255);
+  assert.notEqual(await cap.evaluate(e=>e.toDataURL()),rest);
+  await page.waitForTimeout(114);await page.mouse.up();
+  await page.waitForTimeout(780);await shot('balloon');
+  assert.equal(await cap.evaluate(e=>e.toDataURL()),rest);
+  await tap('jump');await page.waitForTimeout(3300);await shot('stage1');
+  await page.keyboard.down('ArrowRight');await page.keyboard.down('x');await page.waitForTimeout(422);
+  await page.keyboard.down('z');await page.waitForTimeout(243);await shot('jump');
+  await page.keyboard.up('z');await page.keyboard.up('x');await page.keyboard.up('ArrowRight');
+  await page.waitForTimeout(750);
+  await tap('pause');await page.waitForTimeout(550);await shot('pause');
+  const language=page.locator('#menuLanguage');
+  const controls=()=>page.locator('#options').tap();
+  const close=()=>page.locator('#resume').tap();
+  const switchTo=async value=>{
+    await language.selectOption(value);
+    await close();
+    await page.waitForTimeout(250);
+  };
+  const help=async()=>{
+    const box=await page.locator('#screen').boundingBox();
+    return page.screenshot({clip:{x:box.x+box.width*.065,y:box.y+box.height*.522,
+      width:box.width*.67,height:box.height*.38}});
+  };
+  const original=await help();
+  await controls();
+  assert.equal(await language.inputValue(),'zh');
+  await switchTo('hant');await shot('pause-hant');
+  const traditional=await help();
+  assert.ok(!original.equals(traditional),'expected Traditional Chinese');
+  await controls();await switchTo('ja');await shot('pause-ja');
+  assert.ok(!traditional.equals(await help()),'expected original Japanese');
+  assert.ok(!original.equals(await help()),'expected the Japanese help texture');
+  await controls();await switchTo('zh');
+  assert.ok(original.equals(await help()),'expected identical Chinese help after a round trip');
+  await controls();await switchTo('ja');
+  await page.reload();
+  await page.waitForFunction(()=>document.querySelector('#boot').hidden);
+  await controls();assert.equal(await language.inputValue(),'ja');
+  assert.equal(await page.inputValue('#padStyle'),'cross');
+  await page.selectOption('#padStyle','stick');
+  await switchTo('zh');
+  assert.ok(await page.locator('.knob').isVisible());
+  assert.equal(await page.evaluate(()=>typeof window.inspectGame),'undefined');
+  assert.equal(await page.locator('#message').isVisible(),false);
+  assert.equal(await page.evaluate(()=>[document.querySelector('#screen').width,document.querySelector('#screen').height].join('/')),'640/480');
+  console.log('tested',browser.version(),process.argv[2]?'offline':'served');
+}).catch(e=>{console.error(e);process.exitCode=1;});

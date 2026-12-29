@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 240" fill="none">
+<defs>
+<g id="frond" stroke="#84b28b" stroke-width="1.5" stroke-linecap="round">
+<path d="M0 0Q9-73 61-128"/>
+<path fill="#80aa7f" stroke="none" d="M5-25Q-22-40-21-73 3-53 5-25ZM6-27Q15-52 48-57 29-31 6-27ZM16-56Q-2-74 4-97 20-82 16-56ZM19-58Q41-83 65-74 49-62 19-58ZM32-87Q18-108 32-126 42-108 32-87ZM37-90Q57-110 77-101 61-89 37-90ZM51-116Q56-140 79-147 77-130 51-116Z"/>
+</g>
+<path id="spark" fill="#ffe398" d="M0-11C1-3 2-2 8 0 2 2 1 3 0 11-1 3-2 2-8 0-2-2-1-3 0-11Z"/>
+</defs>
+<g opacity=".21">
+<use href="#frond" transform="translate(17 250) rotate(-24) scale(1.38)"/>
+<use href="#frond" transform="translate(17 250) rotate(14)"/>
+<use href="#frond" transform="translate(27 249) rotate(50) scale(1.3)"/>
+<use href="#frond" transform="translate(148 267) rotate(54) scale(.8)"/>
+</g>
+<g opacity=".46"><use href="#spark" x="65" y="95"/><use href="#spark" x="171" y="167"/><use href="#spark" transform="translate(200 195) scale(.53)"/><use href="#spark" transform="translate(82 74) scale(.5)"/></g>
+</svg>
