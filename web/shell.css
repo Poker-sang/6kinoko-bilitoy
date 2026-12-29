@@ -75,7 +75,7 @@ header img{width:1.6em;height:1.6em;margin-right:.42em;border-radius:18%}
 #panel>*{position:absolute;transform:translate(-50%,-50%);pointer-events:auto;touch-action:none}
 .nopad #panel,.nopad .stripe{display:none}
 #stick{left:var(--stick-x);top:var(--stick-y);width:var(--pad);height:var(--pad);
-  --dx:0px;--dy:0px;z-index:2;border-radius:50%;cursor:grab}
+  z-index:2;border-radius:50%;cursor:grab}
 #stick:active{cursor:grabbing}
 .well{position:absolute;inset:0;border-radius:100%;
   background:radial-gradient(circle,#102421 22%,#091918 45%,#233c33 46%,#1b362f 61%,#102820 64%,#0d2421 68%,#486052 69%,#425648);
@@ -86,7 +86,7 @@ header img{width:1.6em;height:1.6em;margin-right:.42em;border-radius:18%}
   clip-path:polygon(50% 0,100% 100%,0 100%);transform-origin:50% 666.666%}
 .well .south{transform:rotate(180deg)}.well .east{transform:rotate(90deg)}.well .west{transform:rotate(270deg)}
 .well i.active{background:#ffcd68}
-.knob{position:absolute;inset:22%;border-radius:50%;transform:translate3d(var(--dx),var(--dy),0);
+.knob{position:absolute;inset:22%;border-radius:50%;transform:translate3d(0,0,0);
   will-change:transform;
   background:linear-gradient(#607c67,#3c594e 54%,#334a42);
   box-shadow:inset 0 2px 1px #cbdaba7a,inset 0 -3px 0 #1b312a,0 4px 0 2px #071713,0 8px 12px #0016159c}

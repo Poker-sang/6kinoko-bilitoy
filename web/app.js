@@ -5,9 +5,9 @@ const audio=new KinokoSound();
 const layer=byId('layer'),dialog=byId('message'),settings=byId('prefs');
 const credits=new Credits(settings,dismiss);
 const progress=byId('progress'),label=byId('loading');
-const STEP=16;
+const STEP=16,INPUT_LEAD=5,EPS=.01;
 let mod,heapKeys=0,ready=false,stopped=false,frameId=0;
-let previous=0,elapsed=STEP,wait=0,ticks=0,tipId=0;
+let previous=null,lastUpdate=null,elapsed=STEP,wait=0,ticks=0,tipId=0;
 let frozen=false;
 const background=new BackgroundPause({
   ready:()=>ready&&!stopped,
@@ -42,7 +42,7 @@ function toast(text,delay=2100) {
 function sync() {
   frozen=background.blocked||!layer.hidden;
   pad.clear();
-  previous=0;
+  previous=lastUpdate=null;
   elapsed=STEP;
   if(ready)audio.pause(frozen||stopped);
   if(!active()) {cancelAnimationFrame(frameId);frameId=0;}
@@ -51,12 +51,23 @@ function sync() {
 function applyLanguage() {
   mod._k6_menu_language(({ja:0,zh:1,hant:2})[prefs.menuLanguage]);
 }
+function attachedMotor(){
+  for(const device of gamepads()){
+    const motor=gamepadMotor(device);
+    if(motor)return motor;
+  }
+  return null;
+}
+function showMotors(){
+  byId('rumble').parentElement.hidden=!attachedMotor();
+}
 function openSettings() {
   if(!layer.hidden || !ready || stopped)return;
   byId('menuLanguage').value=prefs.menuLanguage;
   for(const k of ['padSize','padStyle'])byId(k).value=prefs[k];
-  for(const k of ['gamepad','autoRun','strictDown','slide','crisp','vibrate'])byId(k).checked=prefs[k];
-  byId('vibrate').parentElement.hidden=!navigator.vibrate;
+  for(const k of ['gamepad','autoRun','strictDown','slide','crisp','vibrate','rumble'])byId(k).checked=prefs[k];
+  byId('vibrate').parentElement.hidden=typeof navigator.vibrate!=='function';
+  showMotors();
   byId('scaleValue').textContent=prefs.padSize+'%';
   const slots=Object.keys(store.files).filter(n=>n.startsWith('marisa')).map(n=>n[6]).sort();
   byId('save-status').textContent=store.persistent ?
@@ -138,24 +149,41 @@ async function toggleFull() {
 function draw(now) {
   frameId=0;
   if(!active())return;
-  const dt=previous?now-previous:0;
+  const dt=previous===null?0:now-previous;
   previous=now;
   // A long decode, orientation switch or a resumed tab must never inject a
   // burst of catch-up moves. A high refresh display still advances at 16 ms.
   elapsed+=dt>90?STEP:clamp(dt,0,STEP*3);
   try {
-    let steps=0;
-    while(elapsed+.01>=STEP+wait && steps<3 && active()) {
-      elapsed-=STEP+wait;
-      wait=mod._k6_frame(pad.sample(mod.HEAPU8,heapKeys,
-        pad.virtual && mod._k6_playing()));
-      ticks++;steps++;
-      if(wait<0) {
-        stop('游戏已结束','已保存的进度会在下次打开时读取。');
-        return;
+    // One browser snapshot per display, including high-refresh callbacks
+    // without a tick. Each engine update still consumes its own key edges.
+    pad.pollGamepad();
+    // A fresh control edge can meet the current display if the next 16 ms
+    // tick is very close. Keep the negative remainder: repeated presses can
+    // never accumulate a lead. Use the normal display spacing while repaying
+    // it, avoiding a 25 ms gap after an early update on a 120 Hz display.
+    const since=lastUpdate===null?0:now-lastUpdate;
+    const early=!wait && elapsed+EPS>=STEP-INPUT_LEAD && elapsed+EPS<STEP &&
+      (since+EPS>=STEP || (pad.changed && since+EPS>=Math.max(STEP/2,STEP-dt)));
+    const batch=elapsed+EPS>=STEP*2+wait;
+    if(batch)mod._k6_display_batch(1);
+    try {
+      let steps=0;
+      while((elapsed+EPS>=STEP+wait || (!steps && early)) && steps<3 && active()) {
+        elapsed-=STEP+wait;
+        lastUpdate=now;
+        wait=mod._k6_frame(pad.sample(mod.HEAPU8,heapKeys,
+          pad.needsPlaying && mod._k6_playing()));
+        ticks++;steps++;
+        if(wait<0) {
+          stop('游戏已结束','已保存的进度会在下次打开时读取。');
+          return;
+        }
       }
+      if(steps===3 && elapsed>=STEP)elapsed%=STEP;
+    } finally {
+      if(batch && mod._k6_display_batch(0)<0)throw Error('WebGL frame submission failed');
     }
-    if(steps===3 && elapsed>=STEP)elapsed%=STEP;
     if(active())frameId=requestAnimationFrame(draw);
   } catch(error){fail(error);}
 }
@@ -183,7 +211,7 @@ eventAction('auto',()=>{
   pad.virtual=true;
   updateAuto();
   store.savePrefs(prefs);
-  if(prefs.vibrate)navigator.vibrate?.(9);
+  touchPulse(10);
 });
 eventAction('close',dismiss);
 eventAction('resume',dismiss);
@@ -192,12 +220,17 @@ byId('menuLanguage').addEventListener('change',e=>{
   applyLanguage();
   store.savePrefs(prefs);
 });
-for(const name of ['gamepad','autoRun','strictDown','slide','crisp','vibrate','padStyle','padSize']){
+for(const name of ['gamepad','autoRun','strictDown','slide','crisp','vibrate','rumble','padStyle','padSize']){
   byId(name).addEventListener('input',e=>{
     prefs[name]=name==='padSize'?Number(e.target.value):name==='padStyle'?e.target.value:e.target.checked;
     byId('scaleValue').textContent=prefs.padSize+'%';
+    if(name==='vibrate'){
+      const denied=prefs.vibrate && !touchPulse(12);
+      byId('vibrationHint').textContent=denied?'浏览器未允许振动':'按键或换向时手机轻振';
+      if(denied)prefs.vibrate=e.target.checked=false;
+    }
     store.savePrefs(prefs);
-    if(name==='vibrate' && prefs.vibrate) navigator.vibrate?.(15);
+    if(name==='rumble' && prefs.rumble)motorPulse(attachedMotor());
     if(name==='autoRun')updateAuto();
     layout();
   });
@@ -221,10 +254,13 @@ byId('upload').addEventListener('change',async e=>{
     },()=>{dismiss();openSettings();});
   } catch(_) {byId('note').textContent='文件无法读取，请选择此游戏导出的完整 JSON 备份。';}
 });
+for(const event of ['gamepadconnected','gamepaddisconnected']){
+  addEventListener(event,()=>{if(!settings.hidden)showMotors();});
+}
 addEventListener('resize',layout);
 addEventListener('orientationchange',()=>{pad.rotated=false;layout();});
 for(const name of ['fullscreenchange','webkitfullscreenchange'])document.addEventListener(name,updateFull);
-addEventListener('blur',()=>{pad.clear(true);previous=0;});
+addEventListener('blur',()=>{pad.clear(true);previous=lastUpdate=null;});
 document.addEventListener('contextmenu',e=>{if(layer.hidden)e.preventDefault();});
 document.addEventListener('dragstart',e=>e.preventDefault());
 for(const [event,phase] of [['pointerdown','down'],['pointermove','move'],['pointerup','up'],['pointercancel','cancel'],['lostpointercapture','cancel']]) {

@@ -29,7 +29,25 @@ module.exports=async function lab(test){
       document.body.onclick=()=>sound.unlock();
     });
     await page.mouse.click(50,50);
-    const result=await page.evaluate(()=>mod._k6_boot());
+    const result=await page.evaluate(({fixed,batch})=>{
+      const now=performance.now;
+      if(fixed)performance.now=()=>12345; // initial RNG seed only
+      if(batch){
+        const step=window.steps;
+        window.steps=(n,input=0)=>{
+          while(n>0){
+            const count=Math.min(n,3);n-=count;
+            if(count>1)mod._k6_display_batch(1);
+            try {step(count,input);}
+            finally {
+              if(count>1 && mod._k6_display_batch(0)<0)throw Error('Batch failed');
+            }
+          }
+        };
+      }
+      try {return mod._k6_boot();}
+      finally {if(fixed)performance.now=now;}
+    },{fixed:!!process.env.K6_FIXED_SEED,batch:!!process.env.K6_BATCH});
     if(result)throw Error('Cannot boot');
     const step=async(n,m=0)=>page.evaluate(([n,m])=>steps(n,m),[n,m]);
     const route=async seq=>{

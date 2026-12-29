@@ -14,6 +14,16 @@ const app=String.raw`(()=>{
  const arrows=['回正','左','右','回正','上','左上','右上','上','下','左下','右下','下'];
  const print=()=>{readout.textContent=arrows[pad.published&15]||'回正';};
  prefs.padStyle='cross';
+ const buzz=byId('buzz');
+ buzz.hidden=typeof navigator.vibrate!=='function';
+ buzz.onclick=()=>{
+   prefs.vibrate=!prefs.vibrate;
+   if(prefs.vibrate&&!touchPulse(12)){
+     prefs.vibrate=false;
+     buzz.textContent='浏览器未允许振动';
+   } else buzz.textContent=prefs.vibrate?'触摸振动 · 开':'触摸振动 · 关';
+   buzz.setAttribute('aria-pressed',String(prefs.vibrate));
+ };
  pad.targets=[];
  rocker.show(true);
  function resize(){
@@ -40,7 +50,7 @@ const app=String.raw`(()=>{
  demo.onclick=()=>timer?stop():start();
  for(const [event,phase] of [['pointerdown','down'],['pointermove','move'],['pointerup','up'],['pointercancel','cancel'],['lostpointercapture','cancel']]){
    document.addEventListener(event,e=>{
-     if(e.target.closest('#demo'))return;
+     if(e.target.closest('button'))return;
      if(phase==='down'&&timer)stop();
      pad.pointer(e,phase);print();
    },{passive:false});
@@ -67,7 +77,9 @@ main{display:flex;flex-direction:column;align-items:center;gap:clamp(14px,4vh,32
 #stick>*{pointer-events:none}
 #state{font-size:18px;letter-spacing:.1em;font-weight:700}
 #demo{background:linear-gradient(#496c5b,#2d5045);border-radius:99px;box-shadow:inset 0 1px 0 #dcffdc66,0 3px 0 1px #0b2421;padding:12px 24px;font-size:15px;font-weight:700}
-#demo:active{transform:translateY(2px)}
+#buzz{color:#c9dcbc;border:1px solid #bfd6bc69;border-radius:99px;padding:8px 16px;font-size:14px}
+#buzz[aria-pressed=true]{background:#ffcf77;color:#193631;border-color:#ffcf77}
+#demo:active,#buzz:active{transform:translateY(2px)}
 section{display:flex;flex-direction:column;align-items:center;gap:14px}
 p{font-size:14px;color:#dae4c8;margin:0}
 @media(max-height:450px) and (min-aspect-ratio: 13/10){main{flex-direction:row;gap:7vw}#stick{--pad:min(270px,39vw,78vh)}}
@@ -76,7 +88,7 @@ p{font-size:14px;color:#dae4c8;margin:0}
 <div id="shell" class="dpad">
 <div class="engraving"></div>
 <main>${stick}
-<section><output id="state">回正</output><p>按住滑动，或按键盘方向键</p><button type="button" id="demo">播放演示</button></section>
+<section><output id="state">回正</output><p>按住滑动，或按键盘方向键</p><button type="button" id="demo">播放演示</button><button type="button" id="buzz" aria-pressed="false" hidden>触摸振动 · 关</button></section>
 </main></div>
 <script>${read('dpad.js')}
 ${read('controls.js')}

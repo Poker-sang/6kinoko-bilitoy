@@ -122,6 +122,7 @@ struct Device::State {
     math::Matrix world=math::identity(),view=math::identity(),projection=math::identity();
     std::vector<RecordedPass> recording;std::mutex queue_mutex;std::deque<std::pair<uint64_t,std::vector<RecordedPass>>> queue;
     std::atomic<size_t> pending{0};
+    bool batching=false;
     std::vector<RecordedPass> deferred_screen;
     uint64_t deferred_frame=0;
     std::condition_variable drained;
@@ -310,6 +311,11 @@ struct Device::State {
         }
         return 0;
     }
+    void flush_screen() {
+        if(deferred_screen.empty())return;
+        submit(deferred_screen,deferred_frame);
+        deferred_screen.clear();
+    }
     void poll() {
         ++tick;
         // Frames are produced and consumed by the same WebAssembly thread.
@@ -317,8 +323,22 @@ struct Device::State {
             auto frame=std::move(queue.front());
             queue.pop_front();
             --pending;
-            submit(frame.second,frame.first);
+            auto& passes=frame.second;
+            // Only a self-contained full screen can replace its predecessor.
+            // A render target may feed a later draw or share depth with the
+            // screen. Flush in order at any such boundary.
+            if(batching && passes.size()==1 && !passes[0].target->id &&
+               passes[0].pass.clear && passes[0].pass.clear_depth) {
+                deferred_screen=std::move(passes);
+                deferred_frame=frame.first;
+            } else {
+                flush_screen();
+                submit(passes,frame.first);
+            }
         }
+        if(!batching)collect();
+    }
+    void collect() {
         for(auto i=uploaded.begin();i!=uploaded.end();) {
             const auto& u=i->second;
             if(u.image.expired() || (u.immutable_bytes && tick-u.last_used>300) ||
@@ -479,6 +499,23 @@ kinoko::graphics::Result Factory::GetAdapterDisplayMode(std::uint32_t adapter,ki
 kinoko::graphics::Result Factory::CreateDevice(std::uint32_t adapter,kinoko::graphics::DeviceKind,std::uint32_t,kinoko::graphics::Presentation* p,Device** out){if(adapter||!p||!out)return kinoko::graphics::error_argument;
     try{*out=new Device(p->BackBufferWidth,p->BackBufferHeight);return kinoko::graphics::ok;}catch(const std::exception& e){return bad(e.what());}}
 Factory* create_factory(std::uint32_t){std::lock_guard<std::mutex> lock(errors_mutex);error.clear();return new Factory;}
+// A batch is scoped to one animation callback. The host ends it in a
+// finally block, including when the game requests a delay or opens a dialog.
+extern "C" EMSCRIPTEN_KEEPALIVE int k6_display_batch(int enabled) {
+    if(!active)return 0;
+    auto& s=*active->state;
+    s.batching=enabled!=0;
+    if(!s.batching)try {
+        s.flush_screen();
+        s.collect();
+    } catch(const std::exception& ex) {
+        s.deferred_screen.clear();
+        if(s.renderer->context_lost())return 0;
+        emscripten_log(EM_LOG_ERROR,"WebGL submission failed: %s",ex.what());
+        return -1;
+    }
+    return 0;
+}
 // Called only between frames on the browser thread. A nonzero positive
 // result asks the page to wait for webglcontextrestored.
 extern "C" EMSCRIPTEN_KEEPALIVE void k6_gpu_suspend(int lost) {

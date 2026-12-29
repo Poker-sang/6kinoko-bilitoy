@@ -20,9 +20,12 @@ module.exports=async function verifyRestoration(page){
         fn();
       });
     }
-    window.restoreSample=async()=>{
-      capture=from;steps(1);
+    window.restoreSample=async({batch,checkLoss})=>{
+      capture=from;steps(batch?3:1);
       if(capture)throw Error('No sample frame');
+      const pixels=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',from)),
+        v=>v.toString(16).padStart(2,'0')).join('');
+      if(!checkLoss)return {pixels};
       const start=mod._k6_frame_count(),before=mod._k6_allocated();
       const top=()=>mod.HEAPU8.buffer.byteLength;
       sound.pause(true);
@@ -44,11 +47,12 @@ module.exports=async function verifyRestoration(page){
       const brk=new Uint32Array(mod.HEAPU8.buffer,mod._k6_memory(),5)[0];
       const awake=mod._k6_allocated();
       sound.pause(false);
-      return {delta,before,asleep,awake,ms,brk,heap:top()};
+      return {pixels,delta,before,asleep,awake,ms,brk,heap:top()};
     };
   });
   return async name=>{
-    const result=await page.evaluate(()=>window.restoreSample());
+    const result=await page.evaluate(config=>window.restoreSample(config),
+      {batch:!!process.env.K6_BATCH,checkLoss:!!process.env.K6_RESTORE});
     if(result.delta)throw Error(name+' changed pixels after restore '+result.delta);
     return result;
   };

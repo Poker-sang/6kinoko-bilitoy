@@ -3,6 +3,7 @@
 #include <emscripten/html5.h>
 #include <GLES3/gl3.h>
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -117,14 +118,27 @@ void toggle(GLenum capability,bool enabled) {
 
 struct Renderer::State {
     EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context=0;
-    GLuint program=0,vao=0,vbo=0,samplers[8]{};
+    GLuint program=0,vao=0,vbo=0,sprite_vao=0,indices=0,samplers[8]{};
+    bool indexed=false;
+    size_t index_capacity=0;
     GLint extent=-1,clip=-1,comparison=-1,reference=-1;
     TextureId next=1,white=0,screen=0;
     std::unordered_map<TextureId,Texture> textures;
     std::map<Extent,Depth> depths;
     std::vector<Vertex> vertices;
+    std::vector<KinokoSpriteVertex> sprites;
     std::vector<Batch> batches;
     std::vector<size_t> ends;
+    // Only this renderer changes these WebGL bindings. Keep values, never
+    // pointers into the previous frame; uploads may still bind new textures.
+    struct Bindings {
+        bool valid=false,depth_write=true;
+        int sampling=-1,clip_space=-1;
+        Blend blend;
+        Raster raster;
+        Extent viewport{},logical{};
+        std::array<float,4> clear_color{};
+    } bound;
     ~State() {
         if(context>0) emscripten_webgl_destroy_context(context);
     }
@@ -143,6 +157,7 @@ struct Renderer::State {
             "WebGL 2 is unavailable");
     }
     void pipeline() {
+        bound={};
         program=glCreateProgram();
         const GLuint vs=compile(GL_VERTEX_SHADER,vertex_shader),fs=compile(GL_FRAGMENT_SHADER,fragment_shader);
         glAttachShader(program,vs);glAttachShader(program,fs);
@@ -163,6 +178,17 @@ struct Renderer::State {
         glVertexAttribPointer(1,4,GL_FLOAT,GL_FALSE,sizeof(Vertex),reinterpret_cast<void*>(offsetof(Vertex,color)));
         glVertexAttribPointer(2,2,GL_FLOAT,GL_FALSE,sizeof(Vertex),reinterpret_cast<void*>(offsetof(Vertex,uv)));
         for(int i=0;i<3;++i) glEnableVertexAttribArray(i);
+        // A sprite-only frame needs four vertices per quad. Both layouts
+        // use the same stream buffer, vertex shader and triangle ordering.
+        glGenVertexArrays(1,&sprite_vao);glBindVertexArray(sprite_vao);
+        glGenBuffers(1,&indices);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,indices);
+        using V=KinokoSpriteVertex;
+        glVertexAttribPointer(0,4,GL_FLOAT,GL_FALSE,sizeof(V),nullptr);
+        glVertexAttribPointer(1,4,GL_UNSIGNED_BYTE,GL_TRUE,sizeof(V),reinterpret_cast<void*>(offsetof(V,color)));
+        glVertexAttribPointer(2,2,GL_FLOAT,GL_FALSE,sizeof(V),reinterpret_cast<void*>(offsetof(V,u)));
+        for(int i=0;i<3;++i)glEnableVertexAttribArray(i);
+        indexed=true;
+        index_capacity=0;
         glGenSamplers(8,samplers);
         for(unsigned i=0;i<8;++i) {
             const auto name=samplers[i];
@@ -176,28 +202,70 @@ struct Renderer::State {
         glClearDepthf(1.0f);
     }
     void prepare(const std::vector<Pass>& passes) {
-        vertices.clear();batches.clear();ends.clear();
+        // Index 0xffff is the primitive restart marker in WebGL 2. Preserve
+        // the general path for large frames, meshes and single triangles.
+        constexpr size_t max_quads=0xffff/4;
+        size_t count_quads=0;
+        bool compact=true;
+        for(const auto& p:passes) {
+            count_quads+=p.draws.size();
+            if(count_quads>max_quads || std::any_of(p.draws.begin(),p.draws.end(),
+               [](const Draw& d){return !d.triangles.empty();})){compact=false;break;}
+        }
+        if(indexed!=compact) {
+            indexed=compact;
+            glBindVertexArray(indexed?sprite_vao:vao);
+        }
+        if(indexed && count_quads>index_capacity) {
+            index_capacity=std::min(max_quads,std::max<size_t>(256,count_quads*2));
+            std::vector<uint16_t> data;
+            data.reserve(index_capacity*6);
+            for(size_t i=0;i<index_capacity;i++)
+                for(auto corner:{0,1,2,2,1,3})data.push_back(uint16_t(i*4+corner));
+            glBufferData(GL_ELEMENT_ARRAY_BUFFER,data.size()*sizeof(uint16_t),data.data(),GL_STATIC_DRAW);
+        }
+        vertices.clear();sprites.clear();batches.clear();ends.clear();
+        GLint first=0;
         for(const auto& p:passes) {
             const size_t start=batches.size();
             for(const auto& d:p.draws) {
-                const auto first=static_cast<GLint>(vertices.size());
-                if(d.triangles.empty()) {
+                if(indexed) {
+                    for(auto v:d.vertices) {
+                        require(std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z)&&
+                            std::isfinite(v.rhw)&&v.rhw>0&&std::isfinite(v.u)&&std::isfinite(v.v),
+                            "Invalid screen-space quad vertex");
+                        // The source is little-endian BGRA. WebGL expands
+                        // the original four channels to normalized RGBA.
+                        const auto c=v.color;
+                        v.color=(c&0xff00ff00u)|((c&255)<<16)|((c>>16)&255);
+                        sprites.push_back(v);
+                    }
+                } else if(d.triangles.empty()) {
                     const auto q=expand_quad(d.vertices);
                     vertices.insert(vertices.end(),q.begin(),q.end());
                 } else {
                     vertices.insert(vertices.end(),d.triangles.begin(),d.triangles.end());
                 }
-                const auto count=static_cast<GLsizei>(vertices.size())-first;
+                const auto count=indexed?6:static_cast<GLsizei>(vertices.size())-first;
                 // Only contiguous draws with identical GPU state may merge.
                 if(start<batches.size() && batchable(*batches.back().draw,d)) batches.back().count+=count;
                 else batches.push_back({&d,first,count});
+                first+=count;
             }
             ends.push_back(batches.size());
         }
-        if(!vertices.empty())
+        if(!sprites.empty())
+            glBufferData(GL_ARRAY_BUFFER,sprites.size()*sizeof(KinokoSpriteVertex),sprites.data(),GL_STREAM_DRAW);
+        else if(!vertices.empty())
             glBufferData(GL_ARRAY_BUFFER,vertices.size()*sizeof(Vertex),vertices.data(),GL_STREAM_DRAW);
     }
 
+    void depth_mask(bool value) {
+        if(value!=bound.depth_write) {
+            glDepthMask(value?GL_TRUE:GL_FALSE);
+            bound.depth_write=value;
+        }
+    }
     void submit(const Batch& batch,const Draw* prev,TextureId target) {
         const auto& d=*batch.draw;
         if(!prev || prev->texture!=d.texture) {
@@ -206,9 +274,17 @@ struct Renderer::State {
             require(tex.initialized,"Uninitialized texture");
             glBindTexture(GL_TEXTURE_2D,tex.name);
         }
-        if(!prev || sampler(*prev)!=sampler(d)) glBindSampler(0,samplers[sampler(d)]);
-        if(!prev || prev->clip_space!=d.clip_space) glUniform1i(clip,d.clip_space);
-        if(!prev || !same_blend(prev->blend,d.blend)) {
+        const int sampling=int(sampler(d));
+        if(bound.sampling!=sampling) {
+            glBindSampler(0,samplers[sampling]);
+            bound.sampling=sampling;
+        }
+        if(bound.clip_space!=int(d.clip_space)) {
+            glUniform1i(clip,d.clip_space);
+            bound.clip_space=int(d.clip_space);
+        }
+        if(!bound.valid || !same_blend(bound.blend,d.blend)) {
+            bound.blend=d.blend;
             const auto& b=d.blend;
             toggle(GL_BLEND,b.enabled);
             if(b.enabled) {
@@ -216,17 +292,23 @@ struct Renderer::State {
                 glBlendFuncSeparate(factor(b.source),factor(b.destination),factor(b.source,true),factor(b.destination,true));
             }
         }
-        if(!prev || !same_raster(prev->raster,d.raster)) {
+        if(!bound.valid || !same_raster(bound.raster,d.raster)) {
+            bound.raster=d.raster;
             const auto& r=d.raster;
             toggle(GL_CULL_FACE,r.cull!=0);
             if(r.cull) glCullFace(r.cull==1 ? GL_BACK : GL_FRONT);
             toggle(GL_DEPTH_TEST,r.depth_test);
-            glDepthMask(r.depth_write);
             if(r.depth_test) glDepthFunc(GL_NEVER+unsigned(r.depth_compare));
             glUniform1i(comparison,r.alpha_test?int(r.alpha_compare):7);
             if(r.alpha_test) glUniform1f(reference,float(r.alpha_reference)/255.0f);
         }
-        glDrawArrays(GL_TRIANGLES,batch.first,batch.count);
+        // With depth testing off there are no depth writes. Leaving the
+        // mask enabled avoids toggling it twice around every 2D clear.
+        if(d.raster.depth_test)depth_mask(d.raster.depth_write);
+        bound.valid=true;
+        if(indexed)glDrawElements(GL_TRIANGLES,batch.count,GL_UNSIGNED_SHORT,
+            reinterpret_cast<const void*>(size_t(batch.first)*sizeof(uint16_t)));
+        else glDrawArrays(GL_TRIANGLES,batch.first,batch.count);
     }
 };
 
@@ -240,6 +322,7 @@ bool Renderer::context_lost() const {
 void Renderer::trim_scratch() {
     auto& s=*state_;
     decltype(s.vertices){}.swap(s.vertices);
+    decltype(s.sprites){}.swap(s.sprites);
     decltype(s.batches){}.swap(s.batches);
     decltype(s.ends){}.swap(s.ends);
 }
@@ -249,10 +332,12 @@ void Renderer::discard_context() {
     // deletes, but Emscripten must release its references to the JS objects.
     while(!s.textures.empty())destroy_texture(s.textures.begin()->first);
     if(s.vao)glDeleteVertexArrays(1,&s.vao);
+    if(s.sprite_vao)glDeleteVertexArrays(1,&s.sprite_vao);
+    if(s.indices)glDeleteBuffers(1,&s.indices);
     if(s.vbo)glDeleteBuffers(1,&s.vbo);
     if(s.program)glDeleteProgram(s.program);
     glDeleteSamplers(8,s.samplers);
-    s.vao=s.vbo=s.program=0;
+    s.vao=s.sprite_vao=s.vbo=s.indices=s.program=0;
     std::fill_n(s.samplers,8,0u);
     s.white=s.screen=0;
     trim_scratch();
@@ -328,21 +413,32 @@ bool Renderer::present(const std::vector<Pass>& passes,uint64_t) {
         const auto [w,h]=target.extent;
         auto& depth=s.depths.at(target.extent);
         glBindFramebuffer(GL_FRAMEBUFFER,target.framebuffer);
-        glViewport(0,0,w,h);
+        if(s.bound.viewport!=target.extent) {
+            glViewport(0,0,w,h);
+            s.bound.viewport=target.extent;
+        }
         GLbitfield clear=0;
         if(pass.clear || !target.initialized) {
             const auto& c=pass.clear_color;
-            glClearColor(c[0],c[1],c[2],c[3]);
+            if(s.bound.clear_color!=c) {
+                glClearColor(c[0],c[1],c[2],c[3]);
+                s.bound.clear_color=c;
+            }
             clear|=GL_COLOR_BUFFER_BIT;
         }
         if(pass.clear_depth || !depth.initialized) {
-            glDepthMask(GL_TRUE);
+            s.depth_mask(true);
             clear|=GL_DEPTH_BUFFER_BIT;
         }
         if(pass.clear_stencil || !depth.initialized) clear|=GL_STENCIL_BUFFER_BIT;
         if(clear) glClear(clear);
         depth.initialized=true;
-        glUniform2f(s.extent,pass.logical_width?pass.logical_width:w,pass.logical_height?pass.logical_height:h);
+        const Extent logical{pass.logical_width?GLsizei(pass.logical_width):w,
+                             pass.logical_height?GLsizei(pass.logical_height):h};
+        if(s.bound.logical!=logical) {
+            glUniform2f(s.extent,logical.first,logical.second);
+            s.bound.logical=logical;
+        }
         const Draw* prev=nullptr;
         const auto end=s.ends[pass_index++];
         for(;index<end;++index) {

@@ -1,7 +1,7 @@
 const byId=id=>document.getElementById(id);
 const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
 const shell=byId('shell');
-const stick=byId('stick');
+const stick=byId('stick'),knob=stick.querySelector('.knob');
 const rocker=new DpadView(stick);
 const keys=[...document.querySelectorAll('[data-key]')];
 const directions=[...['west','east','north','south'].map(d=>stick.querySelector('.'+d))];
@@ -19,7 +19,7 @@ const scan={
 };
 const hint={ArrowLeft:LEFT,ArrowRight:RIGHT,ArrowUp:UP,ArrowDown:DOWN,KeyZ:JUMP,KeyX:RUN,KeyC:ITEM,KeyA:PAUSE};
 const aliases={Space:JUMP,Enter:JUMP,NumpadEnter:JUMP};
-const defaults={menuLanguage:'zh',autoRun:true,strictDown:true,slide:true,crisp:false,padStyle:'stick',padSize:100,gamepad:true,vibrate:false,muted:false};
+const defaults={menuLanguage:'zh',autoRun:true,strictDown:true,slide:true,crisp:false,padStyle:'stick',padSize:100,gamepad:true,vibrate:false,rumble:false,muted:false};
 const prefs={...defaults};
 function layout() {
   const style=getComputedStyle(document.documentElement);
@@ -120,6 +120,47 @@ function layout() {
   pad.clear();
 }
 
+// A single contact, never a repeating pattern. Direction chatter should
+// not cancel the stronger confirmation of a simultaneous action press.
+function touchPulse(ms) {
+  if(!prefs.vibrate || document.hidden)return false;
+  try {return !!navigator.vibrate?.(ms);}
+  catch(_) {return false;}
+}
+let retryGamepads=0;
+const noPads=[];
+function gamepads() {
+  if(retryGamepads && performance.now()<retryGamepads)return noPads;
+  try {
+    retryGamepads=0;
+    return navigator.getGamepads?.()||noPads;
+  } catch(_) {
+    // A Permissions Policy denial in an iframe must not throw every frame.
+    retryGamepads=performance.now()+1000;
+    return noPads;
+  }
+}
+function gamepadMotor(c) {
+  if(!c?.connected || c.mapping!=='standard')return null;
+  try {
+    const m=c.vibrationActuator||c.hapticActuators?.[0];
+    if(m?.playEffect && (!m.effects?.length||m.effects.includes('dual-rumble')))return m;
+    if(m?.pulse)return m;
+  } catch(_) {}
+  return null;
+}
+function motorPulse(motor,light=false) {
+  if(!motor || !prefs.rumble || document.hidden)return;
+  // Never wait for a motor or let a permission/device failure interrupt input.
+  const duration=light?20:32,weakMagnitude=light ? .20 : .38;
+  try {
+    const result=motor.playEffect?
+      motor.playEffect('dual-rumble',{duration,startDelay:0,weakMagnitude,strongMagnitude:0}):
+      motor.pulse(weakMagnitude,duration);
+    result?.catch?.(()=>{});
+  } catch(_) {}
+}
+
 class Controller {
   constructor() {
     this.points=new Map();
@@ -127,7 +168,11 @@ class Controller {
     this.rawPulses=new Set();
     this.rotated=false;
     this.raw=new Uint8Array(256);
+    this.copyKeys=true;this.keyEdge=false;this.sampled=0;
+    this.contacts=new Map();
+    this.nextDirectionPulse=0;
     this.last=0;this.pending=0;this.held=0;this.published=-1;this.gamepad=0;
+    this.taps=0;this.digital=0;
     this.stickId=null;
     this.virtual=false;
   }
@@ -166,14 +211,14 @@ class Controller {
   }
   moveStick(x,y) {
     if(prefs.padStyle==='cross')return;
-    stick.style.setProperty('--dx',x+'px');
-    stick.style.setProperty('--dy',y+'px');
+    knob.style.transform='translate3d('+x+'px,'+y+'px,0)';
   }
   pointer(e,phase) {
     if(e.pointerType==='mouse' && phase==='down' && e.button!==0) return;
     const {x,y}=this.local(e);
     const id=e.pointerId;
     let p=this.points.get(id);
+    const before=p?.mask||0;
     if(phase==='down'){
       if (!prefs.gamepad || p || e.target.closest('.system,#layer,#auto')) return;
       const a=this.anchor;
@@ -186,24 +231,26 @@ class Controller {
       } else if(key) p={start:key,mask:key};
       else return;
       this.virtual=true;
+      // Keep unconsumed presses with their contact until a real release.
+      // A cancelled slide can discard its own edges without erasing a tap
+      // from another finger that touched the same button.
+      p.pulses=p.mask;
       this.points.set(id,p);
       if(e.target.setPointerCapture) {
         try { e.target.setPointerCapture(id); } catch(_) {}
       }
-      if(prefs.vibrate && !p.stick) navigator.vibrate?.(9);
     } else if (!p) return;
     else if(phase==='move'){
       if(p.stick) {
         p.mask=this.direction(p,x,y);
         // Do not latch a fleeting diagonal from an earlier pointermove.
         // A press lifted between frames is still delivered by pending.
-        this.pending&=~(LEFT|RIGHT|UP|DOWN)|p.mask;
+        p.pulses&=p.mask;
       }
       else if(p.start===JUMP || p.start===RUN) {
         const m=this.hit(x,y,12);
         if(m===JUMP || m===RUN) {
           const next=m | (p.start===RUN && prefs.slide && !prefs.autoRun ? RUN : 0);
-          if(prefs.vibrate && (next & ~p.mask)) navigator.vibrate?.(8);
           p.mask=next;
         } else if(Math.hypot(x-this.jump.x,y-this.jump.y)>this.jump.r+22 &&
                   Math.hypot(x-this.run.x,y-this.run.y)>this.run.r+22) p.mask=0;
@@ -211,13 +258,25 @@ class Controller {
     } else {
       this.points.delete(id);
       if(p.stick) { this.stickId=null;this.moveStick(0,0); }
-      if(phase==='cancel') {
-        this.pending&=~p.mask;
-        if(!this.points.size)this.virtual=false;
-      }
+      if(phase==='up')this.taps|=p.pulses;
+      else if(!this.points.size)this.virtual=false;
     }
     if(e.cancelable)e.preventDefault();
+    if(phase==='move') {
+      if(p.mask===before)return;
+      p.pulses|=p.mask&~before;
+    }
+    // Publish the key before invoking any optional hardware service.
     this.refresh();
+    if(prefs.vibrate && (phase==='down'||phase==='move') && p.mask && p.mask!==before) {
+      const now=performance.now();
+      if(p.stick) {
+        if(now<this.nextDirectionPulse)return;
+        touchPulse(prefs.padStyle==='cross'?(before?7:12):(before?5:7));
+      } else if(p.mask&~before)touchPulse(before?8:10);
+      else return;
+      this.nextDirectionPulse=now+45;
+    }
   }
   key(e,down) {
     if(!(e.code in scan) || (down && (e.ctrlKey || e.metaKey || e.altKey))) return;
@@ -226,20 +285,27 @@ class Controller {
       if(e.repeat) return;
       this.virtual=false;
       this.physical.add(e.code);
-      if(!aliases[e.code]) this.rawPulses.add(scan[e.code]);
-    } else this.physical.delete(e.code);
+      if(!aliases[e.code])this.rawPulses.add(scan[e.code]);
+    } else if(!this.physical.delete(e.code))return;
+    if(!aliases[e.code]){
+      this.raw[scan[e.code]]=down?128:0;
+      this.copyKeys=this.keyEdge=true;
+    }
     this.refresh();
   }
   refresh() {
     let mask=this.gamepad, lights=0;
-    for(const p of this.points.values()) mask|=p.mask;
-    this.raw.fill(0);
     for(const code of this.physical) {
       if(aliases[code])mask|=aliases[code];
-      else this.raw[scan[code]]=128;
       lights|=hint[code]||0;
     }
-    this.pending|=mask&~this.held;
+    this.taps|=mask&~this.digital;
+    this.digital=mask;
+    this.pending=this.taps;
+    for(const p of this.points.values()){
+      mask|=p.mask;
+      this.pending|=p.pulses;
+    }
     this.held=mask;
     lights|=mask;
     if(lights===this.published)return;
@@ -257,30 +323,61 @@ class Controller {
   }
   pollGamepad() {
     let mask=0;
-    try {
-      for(const c of navigator.getGamepads?.()||[]) {
-        if(!c || !c.connected || c.mapping!=='standard')continue;
-        const btn=i=>c.buttons[i]?.pressed;
-        if(c.axes[0]<-.45||btn(14))mask|=LEFT;
-        if(c.axes[0]>.45||btn(15))mask|=RIGHT;
-        if(c.axes[1]<-.5||btn(12))mask|=UP;
-        if(c.axes[1]>.5||btn(13))mask|=DOWN;
-        if(btn(0))mask|=JUMP;
-        if(btn(1)||btn(2)||btn(5))mask|=RUN;
-        if(btn(3))mask|=ITEM;
-        if(btn(9))mask|=PAUSE;
+    const devices=gamepads();
+    for(const c of devices) {
+      if(!c?.connected || c.mapping!=='standard')continue;
+      const btn=i=>c.buttons[i]?.pressed;
+      let current=0;
+      if(c.axes[0]<-.45||btn(14))current|=LEFT;
+      if(c.axes[0]>.45||btn(15))current|=RIGHT;
+      if(c.axes[1]<-.5||btn(12))current|=UP;
+      if(c.axes[1]>.5||btn(13))current|=DOWN;
+      if(btn(0))current|=JUMP;
+      if(btn(1)||btn(2)||btn(5))current|=RUN;
+      if(btn(3))current|=ITEM;
+      if(btn(9))current|=PAUSE;
+      mask|=current;
+      if(prefs.rumble) {
+        const prev=this.contacts.get(c.index);
+        if(prev && current!==prev.mask && current){
+          const action=current&~prev.mask&~15;
+          const now=performance.now();
+          if(action || ((current&15)!==(prev.mask&15) && (current&15) && now>=prev.next)) {
+            motorPulse(gamepadMotor(c),!action);
+            prev.next=now+55;
+          }
+        }
+        if(prev)prev.mask=current;
+        else this.contacts.set(c.index,{mask:current,next:0});
       }
-    } catch (_) { /* Gamepad API can be disabled inside an iframe. */ }
+    }
+    for(const index of this.contacts.keys()) {
+      if(!devices[index]?.connected)this.contacts.delete(index);
+    }
     if(mask!==this.gamepad){
       if(mask)this.virtual=false;
       this.gamepad=mask;this.refresh();
     }
   }
+  get changed() {
+    return this.keyEdge || this.sampled!==this.held || this.pending!==0;
+  }
+  get needsPlaying() {
+    return this.virtual && (prefs.autoRun || (this.pending&JUMP) || this.confirmTicks>0);
+  }
   sample(heap,offset,playing) {
-    this.pollGamepad();
-    heap.set(this.raw,offset);
-    for(const s of this.rawPulses)heap[offset+s]=128;
-    this.rawPulses.clear();
+    // The host only reads the keyboard array. Touch-only play can leave
+    // these 256 bytes alone. Clear a sub-tick keyboard pulse on the next tick.
+    if(this.copyKeys) {
+      heap.set(this.raw,offset);
+      this.copyKeys=this.keyEdge=false;
+      for(const s of this.rawPulses){
+        heap[offset+s]=128;
+        if(!this.raw[s])this.copyKeys=true;
+      }
+      this.rawPulses.clear();
+    }
+    this.sampled=this.held;
     // A touch beginning and ending between updates still lasts one game
     // tick. Opposing directions always resolve from the live thumb position.
     let bits=this.held|this.pending;
@@ -291,7 +388,10 @@ class Controller {
     if(!playing && this.virtual && (this.pending&JUMP))this.confirmTicks=2;
     if(playing || !this.virtual)this.confirmTicks=0;
     if(this.confirmTicks>0){bits|=JUMP;this.confirmTicks--;}
-    this.pending=0;
+    if(this.pending){
+      this.pending=this.taps=0;
+      for(const p of this.points.values())p.pulses=0;
+    }
     // Preserve original X down/up semantics, including carrying across
     // jumps and near-zero taps between frames. In automatic mode the
     // yellow action key releases X temporarily, then presses it on lift.
@@ -303,7 +403,10 @@ class Controller {
   clear(disarm=false) {
     if(disarm || !prefs.gamepad)this.virtual=false;
     this.points.clear();this.physical.clear();this.rawPulses.clear();
+    this.contacts.clear();this.nextDirectionPulse=0;
+    this.raw.fill(0);this.copyKeys=true;this.keyEdge=false;this.sampled=0;
     this.stickId=null;this.gamepad=0;this.confirmTicks=0;this.last=this.held=this.pending=0;
+    this.taps=this.digital=0;
     this.published=-1;this.refresh();
   }
 }

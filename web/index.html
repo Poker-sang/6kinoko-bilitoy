@@ -87,8 +87,9 @@
         <label class="row">常跑<small>触屏进关后自动按住 X</small><input id="autoRun" type="checkbox"></label>
         <p class="help" id="runHelp">左手控制方向，右手只需跳跃。按住黄色动作键可松开 X，抬手重新按下。要放下物品后持续步行，请关闭常跑。</p>
         <label class="row" id="slideRow">滑动跑跳<small>按住奔跑，滑到跳跃时保持跑键</small><input id="slide" type="checkbox"></label>
-        <label class="row">触摸振动<input id="vibrate" type="checkbox"></label>
-        <label class="row">显示手柄<input id="gamepad" type="checkbox"></label>
+        <label class="row">触摸振动<small id="vibrationHint">按键或换向时手机轻振</small><input id="vibrate" type="checkbox"></label>
+        <label class="row" hidden>外接手柄振动<small>蓝牙或 USB 手柄</small><input id="rumble" type="checkbox"></label>
+        <label class="row">显示虚拟手柄<input id="gamepad" type="checkbox"></label>
         <label class="row">锐利像素<input id="crisp" type="checkbox"></label>
         <div class="row"><span>存档</span><small id="save-status">保存在此浏览器</small></div>
         <p class="help">第一关通关后，在地图上向下进入香霖堂。攒够 50 颗星，跳起顶紫色 SAVE 方块就能保存。导出只包含游戏已经保存的进度。</p>
