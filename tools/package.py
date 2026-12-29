@@ -10,6 +10,7 @@ root=Path(__file__).resolve().parents[1]
 parser=argparse.ArgumentParser()
 parser.add_argument('channel',nargs='?',default='web')
 parser.add_argument('--offline',action='store_true')
+parser.add_argument('--notices-only',action='store_true',help='Refresh the local license reader after an incremental build')
 args=parser.parse_args()
 web=root/'runtime-builds'/args.channel
 release=root/'release'
@@ -27,7 +28,7 @@ clean=re.sub(r'([\'"])[A-Za-z]:/[^\'"\n]*?/runtime-builds/[^\'"\n]*/kinoko\.data
 js.write_text(clean,encoding='utf-8',newline='\n')
 notices=['6kinoko · Browser port','Engine from 6kinoko-modern, based on ebc979db (Poker).',
          '6kinoko-bilitoy: https://github.com/Poker-sang/6kinoko-bilitoy',
-         'Web port: Poker-sang (https://github.com/Poker-sang). Assistance: OpenAI Codex.',
+         'Web port: Poker-sang (https://github.com/Poker-sang). Assistance: GPT 6.3 Astra.',
          '魔理沙と６つのキノコ / New Super Marisa Land © 2010 黄昏フロンティア (Twilight Frontier).',
          'https://tasofro.net/6kinoko/index.html',
          'Illustration: モタ. Music: うに, ziki_7. Touhou Project: 上海アリス幻樂団 / ZUN.',
@@ -54,6 +55,7 @@ if stb.is_file():
     body=source(stb)
     notices.extend(['stb_truetype.h',body[body.rfind('ALTERNATIVE A'):]])
 (web/'NOTICE.txt').write_text('\n'.join(notices),encoding='utf8')
+if args.notices_only:raise SystemExit(0)
 files=sorted([p.name for p in (root/'web').iterdir() if p.is_file()]+['kinoko.js','kinoko.wasm','kinoko.data','NOTICE.txt'])
 # Only the upload ZIP uses fingerprinted names. Local development output
 # keeps Emscripten's filenames so incremental builds and --offline work.

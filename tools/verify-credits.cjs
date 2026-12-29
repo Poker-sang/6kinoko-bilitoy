@@ -8,6 +8,7 @@ run(async({browser,open,errors,out,path})=>{
   let page;
   if(file){
     page=await browser.newPage({...options,offline:true});
+    await run.returning(page);
     page.on('pageerror',e=>errors.push(e.message));
     page.on('request',r=>{if(/^https?:/i.test(r.url()))requests.push(r.url());});
     await page.goto(pathToFileURL(path.resolve(file)).href);
@@ -35,7 +36,7 @@ run(async({browser,open,errors,out,path})=>{
     ...['bilitoy','modern','rebuild','tas'].map(s=>profile+'/6kinoko-'+s)]);
   assert.ok(links.every(l=>l[1]==='_blank'&&l[2]==='noopener noreferrer'));
   assert.equal(await page.locator('#credits .copy-url').count(),links.length);
-  for(const word of ['© 2010 黄昏フロンティア','上海アリス幻樂団','OpenAI Codex','モタ','ziki_7']){
+  for(const word of ['© 2010 黄昏フロンティア','上海アリス幻樂団','GPT 6.3 Astra','モタ','ziki_7']){
     assert.ok((await page.locator('#credits').innerText()).includes(word),word);
   }
   const dimensions=[[844,390],[390,844],[320,568],[555,375],[568,320],[667,375],[740,360],
@@ -60,7 +61,7 @@ run(async({browser,open,errors,out,path})=>{
     await shot('credits-'+width);
   }
   await page.keyboard.press('Shift+Tab');
-  assert.equal(await page.evaluate(()=>document.activeElement===document.querySelector('#credits .credit-link:last-child .copy-url')),true);
+  assert.equal(await page.evaluate(()=>document.activeElement===document.querySelector('#show-licenses')),true);
   await page.keyboard.press('Tab');
   assert.equal(await page.evaluate(()=>document.activeElement.id),'credits-back');
   await page.evaluate(()=>{

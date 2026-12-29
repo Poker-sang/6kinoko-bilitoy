@@ -6,6 +6,7 @@ run(async({browser,open,errors,out,path})=>{
   let page;
   if(process.argv[2]){
     page=await browser.newPage({offline:true,hasTouch:true,viewport:{width:844,height:390},isMobile:true});
+    await run.returning(page);
     page.on('pageerror',e=>{console.error(e.stack.slice(0,400));errors.push(String(e));});
     page.on('console',m=>{if(['error','warning'].includes(m.type()))console.log(m.type(),m.text().slice(0,200));});
     page.on('request',r=>{if(/^http/.test(r.url()))errors.push('remote '+r.url());});

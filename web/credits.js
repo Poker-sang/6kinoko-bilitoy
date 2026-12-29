@@ -5,33 +5,73 @@ class Credits {
     this.settings=settings;
     this.panel=byId('credits');
     this.opener=byId('show-credits');
+    this.welcome=byId('welcome');
+    this.reader=byId('license-view');
+    this.backButton=byId('credits-back');
+    this.licenses=byId('show-licenses');
     this.feedback=byId('credit-feedback');
     this.url=byId('credit-url');
     this.generation=0;
     this.opener.addEventListener('click',()=>this.open());
-    byId('credits-back').addEventListener('click',()=>this.back());
+    byId('welcome-about').addEventListener('click',()=>this.open(true));
+    this.licenses.addEventListener('click',()=>this.readLicenses());
+    this.backButton.addEventListener('click',()=>this.back());
     byId('credits-resume').addEventListener('click',dismiss);
     byId('credit-clear').addEventListener('click',()=>this.clear(true));
     this.panel.querySelectorAll('.copy-url').forEach(button=>{
       button.addEventListener('click',()=>this.copy(button));
     });
-    this.panel.addEventListener('keydown',e=>{
+    for(const container of [this.welcome,this.panel])container.addEventListener('keydown',e=>{
       if(e.key!=='Tab')return;
-      const items=[...this.panel.querySelectorAll('button,a,input')].filter(el=>el.getClientRects().length);
+      const items=[...container.querySelectorAll('button,a,input,[tabindex="0"]')].filter(el=>el.getClientRects().length);
       const first=items[0],last=items[items.length-1];
-      if(e.shiftKey?e.target===first:e.target===last){
+      if(e.shiftKey?(e.target===first||e.target===container):e.target===last){
         e.preventDefault();
         (e.shiftKey?last:first).focus();
       }
     });
   }
-  open(){
-    if(this.settings.hidden)return;
-    this.offset=byId('scroll').scrollTop;
-    this.settings.hidden=true;
+  open(fromWelcome=false){
+    const parent=fromWelcome?this.welcome:this.settings;
+    if(parent.hidden)return;
+    this.fromWelcome=fromWelcome;
+    this.returnScroll=fromWelcome?parent.querySelector('.welcome-body'):byId('scroll');
+    this.offset=this.returnScroll.scrollTop;
+    parent.hidden=true;
     this.panel.hidden=false;
+    byId('credits-resume').hidden=fromWelcome;
+    this.heading(false);
     byId('credit-scroll').scrollTop=0;
-    byId('credits-back').focus({preventScroll:true});
+    this.backButton.focus({preventScroll:true});
+  }
+  heading(reading){
+    byId('credits-title').textContent=reading?'开源与第三方声明':'制作与致谢';
+    byId('credit-scroll').hidden=reading;
+    this.reader.hidden=!reading;
+    this.backButton.querySelector('span').textContent=reading||this.fromWelcome?'返回':'设置';
+    this.backButton.setAttribute('aria-label',reading?'返回制作与致谢':this.fromWelcome?'返回游玩须知':'返回设置');
+  }
+  async readLicenses(){
+    this.clear();
+    this.creditOffset=byId('credit-scroll').scrollTop;
+    this.heading(true);
+    this.reader.scrollTop=0;
+    this.reader.focus({preventScroll:true});
+    const text=byId('license-text');
+    if(this.notice){text.textContent=this.notice;return;}
+    text.textContent='正在读取许可…';
+    try {
+      const inline=byId('notice');
+      if(inline)this.notice=inline.textContent;
+      else {
+        const response=await fetch(this.licenses.dataset.notice);
+        if(!response.ok)throw Error('Missing NOTICE');
+        this.notice=await response.text();
+      }
+      text.textContent=this.notice;
+    } catch(_){
+      text.textContent='无法读取随包说明，请查看项目源码中的 LICENSE 和 pack/THIRD_PARTY.txt。';
+    }
   }
   hide(){
     this.clear();
@@ -39,10 +79,17 @@ class Credits {
   }
   back(){
     if(!this.feedback.hidden&&!this.url.hidden){this.clear(true);return;}
+    if(!this.reader.hidden){
+      this.heading(false);
+      byId('credit-scroll').scrollTop=this.creditOffset;
+      this.licenses.focus({preventScroll:true});
+      return;
+    }
     this.hide();
-    this.settings.hidden=false;
-    byId('scroll').scrollTop=this.offset;
-    this.opener.focus({preventScroll:true});
+    const parent=this.fromWelcome?this.welcome:this.settings;
+    parent.hidden=false;
+    this.returnScroll.scrollTop=this.offset;
+    (this.fromWelcome?byId('welcome-about'):this.opener).focus({preventScroll:true});
   }
   clear(restore=false){
     clearTimeout(this.timer);

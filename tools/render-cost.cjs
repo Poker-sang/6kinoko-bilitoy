@@ -9,6 +9,7 @@ run(async({browser,out,path,fs,errors})=>{
   assert.equal(entries.length,2,'Pass the previous and current offline HTML files');
   const all=[[],[]];
   const page=await browser.newPage({offline:true,hasTouch:true,viewport:{width:844,height:390},isMobile:true});
+  await run.returning(page);
   page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(()=>{
     const raf=requestAnimationFrame.bind(window);

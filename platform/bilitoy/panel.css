@@ -1,0 +1,30 @@
+/* Namespaced and loaded only in the separate Toy package. */
+#toy-services{margin:0 0 12px;color:#fff2d3;background:#12302b;border-radius:13px;
+  border:1px solid #77967966;overflow:hidden;font-size:14px;touch-action:pan-y}
+#toy-services summary{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 12px;
+  font-weight:700;cursor:pointer;list-style:none}
+#toy-services summary::-webkit-details-marker{display:none}
+#toy-services summary:after{content:"";border:solid #ffcf79;border-width:0 2px 2px 0;
+  width:6px;height:6px;transform:rotate(45deg);margin:-3px 3px 0 4px}
+#toy-services[open] summary:after{transform:rotate(225deg);margin-top:4px}
+#toy-services summary small{margin-left:auto;color:#c4d7b8;font-size:12px;font-weight:500}
+#toy-services summary:focus-visible{outline:2px solid #ffce76;outline-offset:-3px}
+#toy-services .toy-tabs{margin:0 10px 10px;padding:3px;display:flex;background:#09221f;border-radius:10px}
+#toy-services button{touch-action:pan-y}
+#toy-services .toy-tabs button{flex:1;border-radius:8px;min-height:38px;font-size:14px;font-weight:600}
+#toy-services .toy-tabs [aria-pressed=true]{background:#395f4e;color:#ffdb91}
+#toy-services p{margin:5px 0 8px;line-height:1.55;font-size:13px;color:#bfd6ba}
+#toy-services #toy-score,#toy-services #toy-local,#toy-services #toy-personal{color:#ffefcd;font-weight:650}
+#toy-services section,#toy-services #toy-confirm{margin:0 12px 12px}
+#toy-services .actions{gap:6px}
+#toy-services .actions button{font-size:13px;padding-inline:2px}
+#toy-services #toy-review,#toy-services #toy-status{color:#ffdc96}
+#toy-services #toy-status{margin:10px 12px}
+#toy-services #toy-confirm{padding-top:5px;border-top:1px solid #73907866}
+#toy-entries{list-style:none;padding:0;margin:10px 0 4px;font-size:13px;
+  font-variant-numeric:tabular-nums}
+#toy-entries li{display:flex;align-items:center;gap:8px;line-height:2.4;border-top:1px solid #c3dfb620}
+#toy-entries li span:first-child{width:21px;text-align:center;color:#bfceae}
+#toy-entries li:nth-child(-n+3) span:first-child{color:#ffd376;font-weight:750}
+#toy-entries li span:nth-child(2){flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#toy-entries li span:last-child{font-weight:650}

@@ -5,6 +5,11 @@ const root=path.resolve(__dirname,'../runtime-builds',process.env.K6_BUILD||'dev
 const out=path.resolve(__dirname,'../test-results',process.env.K6_TEST||'dev');
 fs.mkdirSync(out,{recursive:true});
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.wasm':'application/wasm','.data':'application/octet-stream','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.txt':'text/plain; charset=utf-8'};
+// Ordinary gameplay tests model the second visit. The first-visit suite
+// explicitly opts out and drives the real acknowledgement controls.
+run.returning=page=>page.addInitScript(()=>{
+  try {sessionStorage.setItem('6kinoko.web.welcome.v1','1');}catch(_){}
+});
 async function run(test,doc) {
   const server=http.createServer((req,res)=>{
     const url=new URL(req.url,'http://localhost').pathname;
@@ -22,7 +27,7 @@ async function run(test,doc) {
     browser=await chromium.launch({headless:true,executablePath:process.env.K6_EDGE||'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
       args:['--enable-unsafe-swiftshader','--disable-background-timer-throttling','--disable-renderer-backgrounding']});
     const errors=[];
-    const open=async(options={})=>{
+    const open=async(options={},firstVisit=false)=>{
       const page=await browser.newPage({viewport:{width:844,height:390},locale:'zh-CN',...options});
       page.on('console',m=>{
         const text=m.text().slice(0,750);
@@ -31,6 +36,7 @@ async function run(test,doc) {
       });
       page.on('pageerror',e=>{console.error(String(e.stack||e).slice(0,1800));errors.push(String(e));});
       await page.route('**/*',route=>route.request().url().startsWith(url)?route.continue():route.abort());
+      if(!firstVisit)await run.returning(page);
       await page.goto(url+(doc?'probe.html':''),{waitUntil:'load'});
       return page;
     };

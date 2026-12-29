@@ -8,6 +8,7 @@
 
 - 触屏默认使用八向摇杆和常跑，也可以切换[十字键](docs/十字键.md)。支持键盘和标准手柄，详见[帧率、输入和振动](docs/帧率与输入.md)。横竖屏切换不会扩大关卡视野。
 - [菜单和帮助](docs/汉化说明.md)支持简体中文、繁體中文和原版日文。标题、关卡、演出和原版片尾保持原文。
+- 首次打开会提示手动存档和版权信息。确认后同一浏览器会记住选择。设置中的「制作与致谢」可查看项目链接、MIT 许可和第三方声明。
 - [切到后台](docs/后台恢复.md)会暂停运行并释放可重建缓存。原生存档仍由游戏决定写入时机。网页将各槽位的 DAT 字节和按键配置用 Base64 封装到一份 JSON 备份中，可从设置导入和导出。
 - 部署包是静态网站，可以挂在子目录。无需后端服务、跨源隔离或 SharedArrayBuffer。请使用支持 WebAssembly 异常处理和 WebGL 2 的浏览器。
 
@@ -33,7 +34,11 @@ python tools/serve.py --open
 
 `release/6kinoko-web.zip` 可解压后部署到静态主机，请保留完整目录和指纹文件名，并为 `.wasm` 配置 `application/wasm`。单文件 `release/6kinoko-offline.html` 供本地使用。开发构建使用 `./tools/build.ps1 -Channel dev`。浏览器检查脚本位于 `tools/`，需自行安装 `playwright-core`，默认通过 Edge 在本机回环地址运行。
 
-点网页左上角的滑杆图标或按 Esc，选择「制作与致谢」，即可查看原作署名和 GitHub 链接。按 Esc 返回设置，再按一次恢复游戏。
+## 可选的 BiliToy 服务
+
+普通网站直接使用通用 ZIP。所有 B 站适配代码都在 [platform/bilitoy](platform/bilitoy/README.md) 中。构建通用包后，可运行 `python platform/bilitoy/package.py web` 另生成 `release/6kinoko-toy.zip`。高音质构建使用参数 `hq`。平台包只在入口添加单独的 JS 和 CSS，游戏和本地存档格式保持不变。
+
+玩家在设置中主动使用 B 站服务时才会加载 SDK。云备份、恢复或提交存档最高总分都需要确认。榜单包括导入进度，仅供娱乐。现有自动化验证使用本地模拟接口，尚未在 B 站线上联调。
 
 ## 相关项目与署名
 
@@ -45,6 +50,6 @@ python tools/serve.py --open
 
 原作游戏 © 2010 [黄昏フロンティア（黄昏边境）](https://tasofro.net/6kinoko/index.html)。插画由モタ绘制，音乐作者为うに和 ziki_7。东方 Project 原作为上海アリス幻樂団（ZUN）。
 
-网页移植与维护由 [Poker-sang](https://github.com/Poker-sang) 主导。OpenAI Codex 协助移植、中文排版和验证。本项目与原作社团无隶属关系。
+网页移植与维护由 [Poker-sang](https://github.com/Poker-sang) 主导。GPT 6.3 Astra 协助移植、中文排版和验证。本项目与原作社团无隶属关系。
 
 本项目的自有代码采用 [MIT 许可](LICENSE)。第三方代码保留各自许可证，另见 [第三方说明](pack/THIRD_PARTY.txt)。游戏程序素材、图像、角色、音乐和字体等权利归各自权利人所有，代码许可不授予相应素材的再分发权。

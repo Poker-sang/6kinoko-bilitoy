@@ -9,6 +9,7 @@ run(async({browser,open,errors,path,out})=>{
   let page;
   if(process.argv[2]){
     page=await browser.newPage({...options,offline:true});
+    await run.returning(page);
     page.on('pageerror',e=>errors.push(e.message));
     page.on('request',r=>{if(/^https?:/.test(r.url()))errors.push('Network request from offline file');});
     await page.goto(pathToFileURL(path.resolve(process.argv[2])).href);

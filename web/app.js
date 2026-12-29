@@ -4,6 +4,25 @@ const store=new SaveStore();
 const audio=new KinokoSound();
 const layer=byId('layer'),dialog=byId('message'),settings=byId('prefs');
 const credits=new Credits(settings,dismiss);
+const welcome=byId('welcome'),welcomeKey='6kinoko.web.welcome.v1';
+function hasAcknowledged(){
+  for(const key of ['localStorage','sessionStorage']){
+    try {if(window[key].getItem(welcomeKey)==='1')return true;}catch(_){}
+  }
+  return false;
+}
+function startFromWelcome(){
+  if(welcome.hidden||stopped)return;
+  for(const key of ['localStorage','sessionStorage']){
+    try {window[key].setItem(welcomeKey,'1');break;}catch(_){}
+  }
+  dismiss();
+  storageWarning();
+}
+function storageWarning(){
+  if(!store.persistent)toast('浏览器限制了存储，请手动导出进度',4200);
+  else if(store.damaged)toast('本地备份无法读取，请尝试从设置恢复',4200);
+}
 const progress=byId('progress'),label=byId('loading');
 const STEP=16,INPUT_LEAD=5,EPS=.01;
 let mod,heapKeys=0,ready=false,stopped=false,frameId=0;
@@ -81,7 +100,7 @@ function openSettings() {
 }
 function dismiss() {
   credits.hide();
-  layer.hidden=settings.hidden=dialog.hidden=true;
+  layer.hidden=welcome.hidden=settings.hidden=dialog.hidden=true;
   document.activeElement?.blur();
   sync();
 }
@@ -94,7 +113,7 @@ function message(title,body,action='继续游戏',fn=dismiss,cancel=null) {
   byId('cancel').onclick=cancel;
   credits.hide();
   layer.hidden=dialog.hidden=false;
-  settings.hidden=true;
+  welcome.hidden=settings.hidden=true;
   sync();
   byId(cancel?'cancel':'accept').focus({preventScroll:true});
 }
@@ -213,6 +232,7 @@ eventAction('auto',()=>{
   store.savePrefs(prefs);
   touchPulse(10);
 });
+eventAction('welcome-start',startFromWelcome);
 eventAction('close',dismiss);
 eventAction('resume',dismiss);
 byId('menuLanguage').addEventListener('change',e=>{
@@ -271,6 +291,15 @@ for(const [event,phase] of [['pointerdown','down'],['pointermove','move'],['poin
 }
 document.addEventListener('keydown',e=>{
   if(!e.repeat)userGesture();
+  if(!welcome.hidden){
+    if(e.code==='Escape')e.preventDefault();
+    const start=e.code==='KeyZ'||(e.target===welcome&&['Enter','NumpadEnter','Space'].includes(e.code));
+    if(start&&!e.repeat&&!e.ctrlKey&&!e.altKey&&!e.metaKey){
+      e.preventDefault();
+      startFromWelcome();
+    }
+    return;
+  }
   if(e.code==='Escape' && !e.repeat) {
     if(!dialog.hidden){if(!byId('cancel').hidden)byId('cancel').click();return;}
     e.preventDefault();
@@ -313,10 +342,18 @@ async function boot() {
   }
   ready=true;
   byId('boot').hidden=true;
+  // Pause before scheduling the first frame. A failed boot or visiting the
+  // credits must never mark the introductory message as acknowledged.
+  if(layer.hidden&&!hasAcknowledged()){
+    if(!store.persistent){
+      byId('welcome-backup').textContent='浏览器限制了本地保存，退出前请从设置导出存档。';
+    }
+    layer.hidden=welcome.hidden=false;
+    welcome.focus({preventScroll:true});
+  }
   background.update();
   sync();
-  if(!store.persistent)toast('浏览器限制了存储，请手动导出进度',4200);
-  else if(store.damaged)toast('本地备份无法读取，请尝试从设置恢复',4200);
+  if(layer.hidden)storageWarning();
 }
 boot().catch(fail);
 })();

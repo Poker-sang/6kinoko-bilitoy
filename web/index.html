@@ -71,6 +71,19 @@
   </section>
   <div class="tip" id="tip" role="status" hidden></div>
   <div id="layer" hidden>
+    <section id="welcome" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="welcome-title" aria-describedby="welcome-guide welcome-backup" hidden>
+      <header><h2 id="welcome-title">游玩须知</h2><img src="./mushrooms.png" width="252" height="40" alt="" draggable="false"></header>
+      <div class="welcome-body">
+        <p id="welcome-guide"><strong>过关后请手动存档</strong>攒够 <b>50 颗星</b>，去香霖堂顶 <b class="save-block">SAVE</b> 方块。</p>
+        <p id="welcome-backup">看到「已保存」再退出。换设备前先导出存档。</p>
+        <button id="welcome-about" aria-label="查看制作与致谢、开源许可" aria-haspopup="dialog">
+          <span>原作 © 2010 黄昏边境 · 非官方移植</span>
+          <span>移植代码以 MIT 许可开源，原作素材除外。</span>
+          <svg aria-hidden="true"><use href="#i-back"/></svg>
+        </button>
+      </div>
+      <footer><button class="primary" id="welcome-start"><svg><use href="#i-play"/></svg>知道了，开始游戏</button></footer>
+    </section>
     <section id="prefs" role="dialog" aria-modal="true" aria-labelledby="pref-title" hidden>
       <header><h2 id="pref-title"><img src="./cap.svg" alt="">操作与设置</h2><button class="icon" id="close" aria-label="继续游戏"><svg><use href="#i-close"/></svg></button></header>
       <div id="scroll">
@@ -100,7 +113,7 @@
     </section>
     <section id="credits" role="dialog" aria-modal="true" aria-labelledby="credits-title" hidden>
       <header>
-        <button id="credits-back" aria-label="返回设置"><svg><use href="#i-back"/></svg>设置</button>
+        <button id="credits-back" aria-label="返回设置"><svg><use href="#i-back"/></svg><span>设置</span></button>
         <h2 id="credits-title">制作与致谢</h2>
         <button id="credits-resume" aria-label="继续游戏"><svg><use href="#i-play"/></svg>继续</button>
       </header>
@@ -122,7 +135,7 @@
           <section class="web-staff" aria-label="网页移植和相关项目">
             <h3>网页移植</h3>
             <div class="credit-link author"><a href="https://github.com/Poker-sang" target="_blank" rel="noopener noreferrer" title="https://github.com/Poker-sang"><span>Poker-sang</span><small>GitHub 主页</small></a><button class="copy-url" aria-label="复制Poker-sang 主页链接" title="复制链接"><svg><use href="#i-copy"/></svg></button></div>
-            <div class="codex"><span>OpenAI Codex</span><small>开发与汉化协助</small></div>
+            <div class="codex"><span>GPT 6.3 Astra</span><small>开发与汉化协助</small></div>
             <h3>项目源码</h3>
             <div class="credit-link current-repo"><a href="https://github.com/Poker-sang/6kinoko-bilitoy" target="_blank" rel="noopener noreferrer" title="https://github.com/Poker-sang/6kinoko-bilitoy"><span>6kinoko-bilitoy</span><small>本项目</small></a><button class="copy-url" aria-label="复制6kinoko-bilitoy链接" title="复制链接"><svg><use href="#i-copy"/></svg></button></div>
             <div class="credit-link"><a href="https://github.com/Poker-sang/6kinoko-modern" target="_blank" rel="noopener noreferrer" title="https://github.com/Poker-sang/6kinoko-modern"><span>6kinoko-modern</span><small>跨平台引擎</small></a><button class="copy-url" aria-label="复制6kinoko-modern链接" title="复制链接"><svg><use href="#i-copy"/></svg></button></div>
@@ -130,8 +143,12 @@
             <div class="credit-link"><a href="https://github.com/Poker-sang/6kinoko-tas" target="_blank" rel="noopener noreferrer" title="https://github.com/Poker-sang/6kinoko-tas"><span>6kinoko-tas</span><small>TAS 编辑器</small></a><button class="copy-url" aria-label="复制6kinoko-tas链接" title="复制链接"><svg><use href="#i-copy"/></svg></button></div>
           </section>
         </div>
-        <p class="rights"><span>本项目为非官方网页移植。</span><span>原作素材的版权归各自权利人所有。</span></p>
+        <button id="show-licenses" class="rights" data-notice="./NOTICE.txt"><span>非官方移植 · 自有代码采用 MIT 许可，原作素材除外</span><b>开源与第三方声明 ›</b></button>
       </div>
+      <section id="license-view" tabindex="0" aria-label="开源与第三方声明" hidden>
+        <p>移植项目的自有代码采用 MIT 许可。原作图像、音乐等素材的版权归各自权利人所有。第三方代码和字体遵循各自的许可。</p>
+        <pre id="license-text"></pre>
+      </section>
       <div id="credit-feedback" hidden>
         <span role="status" id="credit-status"></span>
         <input id="credit-url" aria-label="长按复制网址" type="text" readonly hidden>
