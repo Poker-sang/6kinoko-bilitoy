@@ -51,6 +51,7 @@
   border:1px solid #698b75;border-radius:12px;padding:8px 12px;font-size:13px}
 #toy-choice fieldset button span:first-child{font-weight:700;color:#c4d7b8}
 #toy-choice fieldset button span:nth-child(2){font-weight:750;font-size:16px}
+#toy-choice .toy-time{font-size:11px;color:#c4d7b8;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 #toy-choice fieldset button[aria-pressed=true]{background:#385845;border-color:#ffcb70;
   box-shadow:inset 0 0 0 1px #ffcb70;color:#ffda91}
 #toy-choice .actions{background:#193932;padding:10px 0 16px}

@@ -13,11 +13,11 @@ const storeId='6kinoko.web.save.v1';
 const input=process.argv[2];
 const int=n=>{const out=Buffer.alloc(4);out.writeInt32LE(n);return out;};
 const str=s=>Buffer.concat([int(s.length),Buffer.from(s,'ascii')]);
-function slot(name,score){
+function slot(name,score,saveCount=1){
   const nil=int(0x01000001),string=int(0x08000010),integer=int(0x05000002),table=int(0x0a000020);
   const raw=Buffer.concat([
     string,string,str('filename'),str(name),
-    table,string,str('result'),integer,string,str('savecount'),int(1),
+    table,string,str('result'),integer,string,str('savecount'),int(saveCount),
     integer,string,str('clearCount'),int(Math.max(1,Math.floor(score/10000))),nil,
     table,string,str('status'),integer,string,str('score'),int(score),nil,
     // Enough nonrepeating bytes to require several storage values.
@@ -190,7 +190,7 @@ run(async({browser,out,errors})=>{
     await page.waitForFunction(n=>calls.filter(v=>v[0]==='set').length===n,n);
     await page.waitForFunction(k=>!localStorage.getItem(k),pendingKey);
   };
-  const newer=slot('marisaA.dat',40400),different=slot('marisaB.dat',5400);
+  const newer=slot('marisaA.dat',40400,2),different=slot('marisaB.dat',5400,2);
   await start({},cloud);await ready();
   assert.deepEqual(await stored(),initial);assert.deepEqual(await methods(),['get']);
   await commit({'marisaA.dat':newer,'marisaC.dat':c});
@@ -201,6 +201,84 @@ run(async({browser,out,errors})=>{
   const nextCloud=await page.evaluate(()=>window.cloud);
   await start(updated,nextCloud);await ready();
   assert.deepEqual(await methods(),['get']);
+  // A raw v1 backup has no ancestry. Its exact bytes can still be a known
+  // parent of a later save. Independently calculate the DAT hash in Node.
+  const historyKey='6kinoko.toy.sync.v1.history';
+  const sha=data=>require('node:crypto').createHash('sha256').update(data).digest('hex');
+  const hash=text=>sha(Buffer.from(text,'base64'));
+  function unpack(values){
+    const info=JSON.parse(values.k6_save_v1);
+    const raw=Array.from({length:info.count},(_,i)=>values['k6_save_v1_'+i]).join('');
+    assert.equal(sha(raw),info.sha256);
+    return JSON.parse(raw);
+  }
+  function packet(body){
+    const raw=JSON.stringify(body),count=Math.ceil(raw.length/1024);
+    const values={k6_save_v1:JSON.stringify({version:1,count,size:raw.length,sha256:sha(raw),date:Date.now()})};
+    for(let i=0;i<count;i++)values['k6_save_v1_'+i]=raw.slice(i*1024,(i+1)*1024);
+    return values;
+  }
+  const freshHistory=()=>page.evaluate(k=>localStorage.removeItem(k),historyKey);
+  const readHistory=()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)),historyKey);
+  const legacy=packet({format:storeId,files:initial});
+  const A='marisaA.dat',B='marisaB.dat',C='marisaC.dat';
+  const firstLine=unpack(nextCloud).history[A];
+  assert.deepEqual(firstLine.map(v=>v.sha256),[hash(newer),hash(a)]);
+  assert.ok(firstLine[0].date>0);assert.equal(firstLine[1].date,0);
+  // The upload queue has already been acknowledged. An older cloud snapshot
+  // is still an ancestor and must fast-forward without any user confirmation.
+  await start(updated,legacy);await ready();await written(1);
+  assert.deepEqual(await remoteFiles(),{...initial,[A]:newer});
+  await freshHistory();await start(initial,nextCloud);await ready();
+  assert.deepEqual(await stored(),updated);
+  assert.deepEqual(await methods(),['get']);
+  assert.deepEqual((await readHistory())[A],firstLine);
+  // The next two saves arrive in one debounce window. The latest score is
+  // lower, and ancestry must survive across both device changes and reloads.
+  const mid=slot(A,50200,3),last=slot(A,10300,4);
+  await commit({[A]:mid});await commit({[A]:last});await written(1);
+  const laterCloud=await page.evaluate(()=>window.cloud);
+  const later=unpack(laterCloud);
+  assert.deepEqual(later.history[A].map(v=>v.sha256),[last,mid,newer,a].map(hash));
+  later.history[A][0].date=1; // Deliberately wrong clock.
+  await freshHistory();await start(initial,packet(later));await ready();
+  assert.equal((await stored())[A],last);assert.deepEqual(await methods(),['get']);
+  // In the same sync A advances the cloud, C fills an empty slot, while B
+  // has no evidence either way and remains genuinely ambiguous.
+  const ambiguous={...initial,[C]:c};
+  await start({[A]:last,[B]:different},packet({format:storeId,files:ambiguous}));
+  await page.waitForSelector('#toy-choice[open]');
+  assert.equal(await page.locator('#toy-choice fieldset').count(),1);
+  assert.match(await page.locator('#toy-choice legend').innerText(),/B/);
+  await button('later');await ready();
+  assert.deepEqual(await stored(),{[A]:last,[B]:different,[C]:c});
+  assert.deepEqual(await remoteFiles(),{[A]:last,[B]:b,[C]:c});
+  // A mismatched head, a cycle, or an old untracked DAT must not cause
+  // either side to be overwritten, regardless of dates, scores or counters.
+  for(const line of [undefined,firstLine,[...later.history[A],later.history[A][0]]]){
+    await freshHistory();
+    await start(initial,packet({format:storeId,files:{...initial,[A]:last},history:{[A]:line}}));
+    await page.waitForSelector('#toy-choice[open]');
+    await button('later');await ready();
+    assert.deepEqual(await stored(),initial);assert.deepEqual(await methods(),['get']);
+  }
+  // A new run reusing the same filename must not inherit the old chain.
+  await start(updated,nextCloud);await ready();
+  await commit({[A]:slot(A,200,1)});
+  await page.waitForSelector('#toy-choice[open]');
+  assert.equal((await readHistory())[A].length,1);
+  assert.deepEqual(await methods(),['get','get']);
+  await button('later');
+  await page.evaluate(k=>localStorage.removeItem(k),pendingKey);
+  // Pre-upgrade interrupted uploads have exact before/after bytes, even
+  // without a history. Migration must preserve that evidence.
+  await freshHistory();
+  await page.evaluate(([key,k,before,after])=>localStorage.setItem(key,JSON.stringify({[k]:{before,after}})),
+    [pendingKey,A,a,newer]);
+  await start({...initial,[A]:newer},legacy);await ready();await written(1);
+  assert.deepEqual((await readHistory())[A].map(v=>v.sha256),[hash(newer),hash(a)]);
+  await freshHistory();
+  console.log('PASS raw DAT SHA-256, both directions, multiple parents, clock skew, mixed slots, legacy and invalid history');
   // Another device has diverged. A score alone must never break a tie.
   const branches={'marisaA.dat':newer,'marisaB.dat':different,'marisaC.dat':c};
   await start(branches,cloud);
@@ -239,7 +317,7 @@ run(async({browser,out,errors})=>{
   await page.setViewportSize({width:844,height:390});
   await start({...initial,'marisaC.dat':c},cloud);await ready();
   await page.evaluate(data=>window.cloud=data,nextCloud);
-  const recent=slot('marisaA.dat',23500);
+  const recent=slot('marisaA.dat',23500,2);
   await commit({'marisaA.dat':recent});await page.waitForSelector('#toy-choice[open]');
   assert.ok(await page.locator('#prefs').isVisible());
   assert.ok(!(await methods()).includes('set'));

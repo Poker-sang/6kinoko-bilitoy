@@ -8,8 +8,9 @@ const cleanError=text=>Object.assign(new Error(text),{display:text});
 const noFile=()=>cleanError('还没有存档。请先在香霖堂保存进度。');
 const broken=()=>cleanError('备份不完整或格式不正确，未改动本地存档。');
 const slotNames=files=>Object.keys(files).sort().map(s=>s==='keyconfig.dat'?'按键设置':'槽位 '+s[6]).join('、');
-async function checksum(text){
-  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
+async function checksum(data){
+  const bytes=typeof data==='string'?new TextEncoder().encode(data):data;
+  const digest=await crypto.subtle.digest('SHA-256',bytes);
   return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
 }
 function localBackup(){
@@ -18,10 +19,10 @@ function localBackup(){
   if(store.damaged)throw cleanError('本机存档读取异常，未改动云端。请先检查本地备份。');
   return store;
 }
-async function encodeCloud(store,previousCount=0){
+async function encodeCloud(store,previousCount=0,remote=null){
   if(!Object.keys(store.files).length)throw noFile();
-  const raw=JSON.stringify({format:store.id,files:store.files});
-  if(raw.length>partKeys.length*1024)throw cleanError('备份超过 48 KiB，请使用设置中的导出功能。');
+  const history=await historyFor(store.files,remote);
+  const raw=packHistory(store,history,partKeys.length*1024);
   const count=Math.ceil(raw.length/1024);
   const meta={version:1,count,size:raw.length,sha256:await checksum(raw),date:Date.now()};
   const values={[cloudIndex]:JSON.stringify(meta)};
@@ -54,7 +55,10 @@ async function decodeCloud(values){
     for(const [name,text] of Object.entries(files)){
       if(name!=='keyconfig.dat')await readSlot(store,name,text);
     }
-    return {meta,files};
+    // Keep the v1 payload readable in old clients. Unknown or inconsistent
+    // history is not evidence of ancestry, even when the DAT itself is valid.
+    const history=await checkedHistory(files,JSON.parse(raw).history);
+    return {meta,files,history};
   }catch(error){throw error.display?error:broken();}
 }
 

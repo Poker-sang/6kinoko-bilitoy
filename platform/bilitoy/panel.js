@@ -209,7 +209,7 @@ handle('upload',async active=>{
   if(!Object.keys(store.files).length)throw noFile();
   const before=await fetchCloud(active);
   if(!active())return;
-  const packet=await encodeCloud(store,before?.meta.count);
+  const packet=await encodeCloud(store,before?.meta.count,before);
   await decodeCloud(packet.values);
   if(!active())return;
   if(sameFiles(store.files,before?.files))return '本机和云端备份相同，无需上传。';
@@ -237,6 +237,7 @@ handle('download',async active=>{
     if(!stillOpen())return;
     if(JSON.stringify(current.files)!==JSON.stringify(local.files))return '本机存档已变化，请重新确认。';
     current.restore(backup.files);
+    adoptHistory(backup.files,backup,current.files);
     forgetPending(backup.files);
     location.reload();
   });

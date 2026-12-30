@@ -21,7 +21,7 @@ def name_for(ext, payload):
 # Install the provider after storage.js and before the host starts the game.
 # The portable archive stays independent of the platform and its SDK.
 script = ("(() => {\n'use strict';\n" + read("saves.js") + "\n" +
-          read("panel.js") + "\n" + read("sync.js") + "\n})();\n").encode()
+          read("history.js") + "\n" + read("panel.js") + "\n" + read("sync.js") + "\n})();\n").encode()
 style = read("panel.css").encode()
 js, css = name_for("js", script), name_for("css", style)
 with zipfile.ZipFile(source) as original:

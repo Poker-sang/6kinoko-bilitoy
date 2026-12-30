@@ -1,5 +1,5 @@
 // This provider is installed by the optional ZIP only. The game owns the
-// save points. A completed local DAT write is the only automatic upload trigger.
+// save points. Only known descendants can automatically replace a remote DAT.
 const syncKey='6kinoko.toy.sync.v1',queueKey=syncKey+'.pending';
 const slots=['marisaA.dat','marisaB.dat','marisaC.dat'];
 let enabled=true,syncing=false,reschedule=false,conflict=false,denied=false;
@@ -48,14 +48,14 @@ async function checkRemote(before,active){
   return fresh;
 }
 async function uploadFiles(local,files,before,active){
-  const packet=await encodeCloud({id:local.id,files},before?.meta.count);
-  await decodeCloud(packet.values);
+  const packet=await encodeCloud({id:local.id,files},before?.meta.count,before);
+  const result=await decodeCloud(packet.values);
   await request('setCloudStorage',sdk=>{
     assertLocal(local.files);
     return sdk.setCloudStorage(packet.values);
   },active);
   cloud=undefined;
-  return {files,meta:packet.meta};
+  return result;
 }
 function bounded(task,ms){
   let active=true,alarm;
@@ -78,11 +78,11 @@ function failure(e){
   }
 }
 
-// Always compare the same slot. Scores and counters describe a branch,
-// but neither proves which device the player wants to continue on.
-function differences(local,remote){
-  return slots.filter(k=>local[k]&&remote[k]&&local[k]!==remote[k]&&
-    !(changes[k]?.after===local[k]&&changes[k].before===remote[k]));
+function savedAt(line){
+  const t=line?.[0]?.date;
+  if(!t)return '';
+  const d=new Date(t),two=n=>String(n).padStart(2,'0');
+  return d.getFullYear()+'/'+two(d.getMonth()+1)+'/'+two(d.getDate())+' '+two(d.getHours())+':'+two(d.getMinutes())+':'+two(d.getSeconds());
 }
 async function choose(local,remote,keys,atBoot){
   const popup=document.createElement('dialog');
@@ -90,7 +90,7 @@ async function choose(local,remote,keys,atBoot){
   popup.setAttribute('aria-labelledby','toy-choice-title');
   popup.innerHTML=`
     <h2 id="toy-choice-title">选择要保留的进度</h2>
-    <p>同一槽位的存档不同，请逐项选择。其他槽位会保留。</p>
+    <p>无法确认哪份是后续进度，请逐项选择。其他槽位会保留。</p>
     <div class="toy-choices"></div>
     <p class="toy-choice-info"></p>
     <div class="actions"><button id="toy-later">稍后处理</button>
@@ -108,8 +108,10 @@ async function choose(local,remote,keys,atBoot){
       button.dataset.source=label==='本机'?'local':'cloud';
       button.setAttribute('aria-pressed','false');
       const progress=entry.clearCount>=0?'已过 '+fmt(entry.clearCount)+' 关':'';
-      for(const text of [label,fmt(entry.score)+' 分',progress,'存档 '+fmt(entry.saveCount)+' 次'].filter(Boolean)){
+      const stamp=savedAt((files===local.files?localHistory:remote.history)?.[key]);
+      for(const text of [label,fmt(entry.score)+' 分',progress,'存档 '+fmt(entry.saveCount)+' 次',stamp].filter(Boolean)){
         const part=document.createElement('span');
+        if(text===stamp)part.className='toy-time';
         part.textContent=text;
         button.appendChild(part);
       }
@@ -147,8 +149,35 @@ function restore(local,files,host){
   if(host)host.files={...files};
 }
 async function reconcile(local,remote,host,review){
-  const here=local.files,there=remote?.files||{};
-  const keys=differences(here,there);
+  let here=local.files,there=remote?.files||{};
+  const {up,down,conflicts:keys}=await compareSlots(here,remote);
+  assertLocal(here);
+  const incoming=Object.keys(down),outgoing=Object.keys(up);
+  // Apply proven changes per slot. An unresolved B must not block a safe A.
+  // Only mount downloads during boot. A running VM keeps its original branch
+  // until reload, so a later local save is never attributed to an unseen DAT.
+  if(host&&incoming.length){
+    const merged={...here,...down};
+    if(!here['keyconfig.dat']&&there['keyconfig.dat'])merged['keyconfig.dat']=there['keyconfig.dat'];
+    restore(local,merged,host);
+    adoptHistory(merged,remote,here);
+    local=localBackup();
+    here=local.files;
+  }else adoptHistory(here,remote,here);
+  for(const k of slots)if(here[k]===there[k]||down[k])delete changes[k];
+  saveQueue();
+  if(outgoing.length){
+    const merged={...there,...up};
+    if(here['keyconfig.dat']&&!there['keyconfig.dat'])merged['keyconfig.dat']=here['keyconfig.dat'];
+    remote=await bounded(async active=>{
+      // Startup uses a prefetch from before Wasm initialization. Recheck
+      // before replacing it in case another device saved during loading.
+      const fresh=host?await checkRemote(remote,active):remote;
+      return uploadFiles(local,merged,fresh,active);
+    },host?3500:9000);
+    there=remote.files;
+    acknowledge(up);
+  }
   if(keys.length){
     syncStatus('本机与云端有不同进度，已暂停覆盖。',true);
     if(!host&&!review){
@@ -166,7 +195,7 @@ async function reconcile(local,remote,host,review){
     }
     const selected=await choose(local,remote,keys,!!host);
     if(!selected)return;
-    const merged={...there,...here,...selected};
+    const merged={...there,...here,...down,...selected};
     // After a choice keep the game paused until the write completes. A
     // player who resumes during the network check must not be reloaded.
     const ticket=view;
@@ -177,44 +206,24 @@ async function reconcile(local,remote,host,review){
       if(!sameFiles(merged,there))await uploadFiles(local,merged,fresh,current);
       if(!current())return;
       const reload=!sameFiles(merged,here);
-      if(reload)restore(local,merged,host);
+      if(reload){
+        restore(local,merged,host);
+        adoptHistory(merged,remote,here);
+      }
       forgetPending(merged);
       syncStatus('所选进度已同步。');
       if(!host&&reload)location.reload();
     },9000);
     return;
   }
-  // Startup is the only point where a missing save can be mounted safely.
-  // Importing JSON is not a game save and must not schedule a cloud write.
-  if(host){
-    const missing=slots.filter(k=>there[k]&&!here[k]);
-    if(missing.length){
-      const merged={...there,...here};
-      restore(local,merged,host);
-      syncStatus('已从云端恢复槽位 '+missing.map(k=>k[6]).join('、')+'。');
-    }else syncStatus(remote?'已核对云端存档。':'下次在游戏内存档后将自动上传。');
-    for(const k of slots)if(changes[k]&&here[k]===there[k])delete changes[k];
-    saveQueue();
-    if(hasPending())scheduleSync();
-    return;
-  }
-
-  // Game is running. Upload only the slots this device actually saved.
-  // Preserve new cloud-only slots and unrelated local imports.
-  assertLocal(here);
-  const merged={...there};
-  for(const k of slots)if(changes[k]?.after&&changes[k].after===here[k])merged[k]=here[k];
-  if(here['keyconfig.dat'])merged['keyconfig.dat']=here['keyconfig.dat'];
-  if(!hasPending()){
-    syncStatus('当前没有待上传的存档。');
-    return;
-  }
-  if(!sameFiles(merged,there)){
-    await bounded(active=>uploadFiles(local,merged,remote,active),9000);
-  }
-  acknowledge(merged);
-  syncStatus('已同步到云端。');
-  notify('已保存 · 云端已同步',1800);
+  if(incoming.length){
+    const labels=incoming.map(k=>k[6]).join('、');
+    syncStatus(host?'已从云端同步槽位 '+labels+'。':'云端槽位 '+labels+' 有后续进度，下次启动时自动读取。');
+    if(!host)notify('云端有新进度，下次启动时读取',3000);
+  }else if(outgoing.length||!host){
+    syncStatus('已同步到云端。');
+    if(!host)notify('已保存 · 云端已同步',1800);
+  }else syncStatus(remote?'已核对云端存档。':'下次在游戏内存档后将自动上传。');
 }
 
 function scheduleSync(delay=240){
@@ -284,13 +293,14 @@ SaveStore.sync={
     notify=toast;
     pauseForReview=openSettings;
     try{
-      if(!enabled){syncStatus(disabledText);return;}
       const local=localBackup();
       if(!sameFiles(local.files,store.files))throw changed();
       try{
-        const saved=JSON.parse(localStorage.getItem(queueKey)||'{}');
+        const saved=enabled?JSON.parse(localStorage.getItem(queueKey)||'{}'):{};
         for(const k of slots)if(saved[k]?.after&&saved[k].after===local.files[k])changes[k]=saved[k];
       }catch(_){ /* A missing queue cannot authorize an overwrite. */ }
+      await initHistory(local.files);
+      if(!enabled){syncStatus(disabledText);return;}
       document.getElementById('loading').textContent='正在检查云存档…';
       const result=await bounded(()=>firstRead,3500);
       if(result.error)throw result.error;
@@ -307,9 +317,12 @@ SaveStore.sync={
     if(!slots.includes(name))return;
     const before=prior[name],after=store.files[name];
     prior[name]=after;
-    if(!enabled||!after||before===after)return;
-    if(!changes[name])changes[name]={before,after};
-    else changes[name].after=after;
+    if(!after||before===after)return;
+    const date=Date.now();
+    recordVersion(name,before,after,date);
+    if(!enabled)return;
+    if(!changes[name])changes[name]={before,after,date};
+    else Object.assign(changes[name],{after,date});
     saveQueue();
     retryCount=0;
     if(conflict){notify('本机已保存 · 请在设置中对比云存档',3800);return;}
