@@ -18,18 +18,22 @@ def read(name):
 def name_for(ext, payload):
     return f"bilitoy.{hashlib.sha256(payload).hexdigest()[:16]}.{ext}"
 
-# The official SDK is only requested after a player asks to use a Bilibili
-# service. No platform scripts or URLs are inserted into the portable release.
+# Install the provider after storage.js and before the host starts the game.
+# The portable archive stays independent of the platform and its SDK.
 script = ("(() => {\n'use strict';\n" + read("saves.js") + "\n" +
-          read("panel.js") + "\n})();\n").encode()
+          read("panel.js") + "\n" + read("sync.js") + "\n})();\n").encode()
 style = read("panel.css").encode()
 js, css = name_for("js", script), name_for("css", style)
 with zipfile.ZipFile(source) as original:
     page = original.read("index.html").decode()
     if page.count("</head>") != 1 or "bilitoy." in page or 'id="scroll"' not in page:
         raise ValueError("Expected a portable 6kinoko ZIP")
-    page = page.replace("</head>", f'<link rel="stylesheet" href="./{css}">\n'
-                                    f'<script defer src="./{js}"></script>\n</head>').encode()
+    app, = [n for n in original.namelist() if n.startswith("app.") and n.endswith(".js")]
+    tag = f'<script defer src="./{app}"></script>'
+    if page.count(tag) != 1 or b"SaveStore.sync.prepare" not in original.read(app):
+        raise ValueError("Rebuild the portable ZIP with the current web/app.js first")
+    page = page.replace(tag, f'<link rel="stylesheet" href="./{css}">\n'
+                             f'<script defer src="./{js}"></script>\n{tag}').encode()
     if len(page) > 1_000_000:
         raise ValueError("Entry document exceeds the Toy limit")
     with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as out:

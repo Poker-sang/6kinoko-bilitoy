@@ -17,7 +17,8 @@ function slot(name,score){
   const nil=int(0x01000001),string=int(0x08000010),integer=int(0x05000002),table=int(0x0a000020);
   const raw=Buffer.concat([
     string,string,str('filename'),str(name),
-    table,string,str('result'),integer,string,str('savecount'),int(1),nil,
+    table,string,str('result'),integer,string,str('savecount'),int(1),
+    integer,string,str('clearCount'),int(Math.max(1,Math.floor(score/10000))),nil,
     table,string,str('status'),integer,string,str('score'),int(score),nil,
     // Enough nonrepeating bytes to require several storage values.
     string,string,str('test'),int(1800),Buffer.from(Array.from({length:1800},(_,i)=>(i*73+(i*i>>5))%255+1)),
@@ -30,8 +31,18 @@ const b=slot('marisaB.dat',1200),c=slot('marisaC.dat',3050);
 const initial={'marisaA.dat':a,'marisaB.dat':b};
 const stub=`window.toy={
   isSupport:async method=>method!==window.unsupported,
-  async getCloudStorage(keys){calls.push(['get',keys]);return {...window.cloud};},
-  async setCloudStorage(values){calls.push(['set',values]);Object.assign(window.cloud,values);},
+  async getCloudStorage(keys){
+    calls.push(['get',keys]);
+    if(window.slow)await new Promise(resolve=>window.finishRead=resolve);
+    if(window.guest)throw {type:'not_logged_in'};
+    if(window.rejectRead)throw {type:'user_denied'};
+    return {...window.cloud};
+  },
+  async setCloudStorage(values){
+    if(window.failWrite)throw {type:'network_error'};
+    if(window.limitWrite){window.limitWrite=false;throw {code:307044};}
+    calls.push(['set',values]);Object.assign(window.cloud,values);
+  },
   async submitScore(data){calls.push(['submit',data]);return {score:data.score};},
   async getRankList(query){
     calls.push(['list',query]);if(window.limit)throw {code:307044,type:'http_error'};
@@ -65,7 +76,8 @@ run(async({browser,out,errors})=>{
     return route.fulfill({body:fs.readFileSync(path.join(root,file)),contentType:mime[file.split('.').pop()]});
   });
   await page.addInitScript(([id,initial])=>{
-    window.calls=[];window.cloud={};
+    window.calls=[];window.cloud=JSON.parse(sessionStorage.getItem('cloud')||'{}');
+    window.slow=!!sessionStorage.getItem('slow');
     if(!localStorage.getItem(id))localStorage.setItem(id,JSON.stringify(initial));
   },[storeId,initial]);
   const ready=async()=>{
@@ -87,11 +99,13 @@ run(async({browser,out,errors})=>{
   assert.equal(await page.locator('#toy-services').count(),0);
   await page.goto(fakeOrigin);await ready();await pane();
   await text('local','槽位 A、槽位 B');
-  assert.equal(sdkLoads,0);
+  assert.equal(sdkLoads,1);
+  assert.deepEqual((await calls()).map(v=>v[0]),['get']);
+  await page.evaluate(()=>window.calls=[]);
   await button('rank');await text('score','20,400');
   await button('submit');await text('review','20,400');
   await button('cancel');
-  assert.equal(sdkLoads,0);assert.deepEqual(await calls(),[]);
+  assert.equal(sdkLoads,1);assert.deepEqual(await calls(),[]);
   await button('submit');await text('review','20,400');
   await button('accept');await text('status','已提交');
   assert.deepEqual(await calls(),[['submit',{board:1,score:20400}]]);
@@ -118,7 +132,7 @@ run(async({browser,out,errors})=>{
   assert.equal((await calls()).filter(v=>v[0]==='set').length,1);
   await button('upload');await text('status','无需上传');
   await button('download');await text('status','相同');
-  assert.equal((await calls()).filter(v=>v[0]==='get').length,1);
+  assert.equal((await calls()).filter(v=>v[0]==='get').length,2);
   await setLocal({'marisaC.dat':c});
   await button('download');await text('review','重新载入');
   await button('cancel');assert.deepEqual(await stored(),{'marisaC.dat':c});
@@ -149,6 +163,128 @@ run(async({browser,out,errors})=>{
   await button('download');await text('status','不可用');console.log('SDK fallback',await inspect());
   await tap('#resume');assert.equal(await page.locator('#layer').isVisible(),false);
   assert.deepEqual(await stored(),{...initial,'marisaC.dat':c});
-  assert.deepEqual(requests,[]);assert.equal(sdkLoads,3);
+  assert.deepEqual(requests,[]);assert.equal(sdkLoads,4);
+  // Exercise the exact SaveStore callback on a separate browser storage
+  // snapshot, without accessing a real account or depending on a clock.
+  denySdk=false;
+  const pendingKey='6kinoko.toy.sync.v1.pending';
+  const start=async(files,remote,slow=false)=>{
+    await setLocal(files);
+    await page.evaluate(([data,slow])=>{
+      sessionStorage.setItem('cloud',JSON.stringify(data));
+      if(slow)sessionStorage.setItem('slow','1');else sessionStorage.removeItem('slow');
+    },[remote,slow]);
+    await page.reload();
+  };
+  const commit=async files=>page.evaluate(values=>{
+    const s=new SaveStore();
+    s.onChange=(name,ok)=>{if(ok)SaveStore.sync.saved(name,s);};
+    for(const [name,v] of Object.entries(values))s.commit(name,{readFile:()=>s.decode(v)});
+  },files);
+  const remoteFiles=()=>page.evaluate(()=>{
+    const meta=JSON.parse(window.cloud.k6_save_v1);
+    return JSON.parse(Array.from({length:meta.count},(_,i)=>window.cloud['k6_save_v1_'+i]).join('')).files;
+  });
+  const methods=async()=> (await calls()).map(v=>v[0]);
+  const written=async n=>{
+    await page.waitForFunction(n=>calls.filter(v=>v[0]==='set').length===n,n);
+    await page.waitForFunction(k=>!localStorage.getItem(k),pendingKey);
+  };
+  const newer=slot('marisaA.dat',40400),different=slot('marisaB.dat',5400);
+  await start({},cloud);await ready();
+  assert.deepEqual(await stored(),initial);assert.deepEqual(await methods(),['get']);
+  await commit({'marisaA.dat':newer,'marisaC.dat':c});
+  await written(1);
+  const updated={...initial,'marisaA.dat':newer,'marisaC.dat':c};
+  assert.deepEqual(await remoteFiles(),updated);
+  assert.deepEqual(await methods(),['get','get','set']);
+  const nextCloud=await page.evaluate(()=>window.cloud);
+  await start(updated,nextCloud);await ready();
+  assert.deepEqual(await methods(),['get']);
+  // Another device has diverged. A score alone must never break a tie.
+  const branches={'marisaA.dat':newer,'marisaB.dat':different,'marisaC.dat':c};
+  await start(branches,cloud);
+  await page.waitForSelector('#toy-choice[open]');
+  assert.equal(await page.locator('#toy-choice fieldset').count(),2);
+  assert.ok(await page.locator('#toy-apply').isDisabled());
+  assert.deepEqual(await stored(),branches);assert.deepEqual(await methods(),['get']);
+  await page.setViewportSize({width:390,height:844});
+  await page.locator('[data-source=cloud]').nth(0).tap();
+  assert.ok(await page.locator('#toy-apply').isDisabled());
+  await page.locator('[data-source=local]').nth(1).tap();
+  assert.ok((await page.locator('#toy-choice').innerText()).includes('已过 1 关'));
+  await shot('choose');
+  await page.setViewportSize({width:568,height:320});
+  await page.locator('#toy-apply').scrollIntoViewIfNeeded();
+  await shot('choose-wide');
+  await button('apply');await ready();
+  const merged={...branches,'marisaA.dat':a};
+  assert.deepEqual(await stored(),merged);
+  assert.deepEqual(await remoteFiles(),merged);
+  assert.deepEqual(await methods(),['get','get','set']);
+  await start(branches,cloud);await page.waitForSelector('#toy-choice[open]');
+  await button('later');await ready();
+  assert.deepEqual(await stored(),branches);
+  assert.deepEqual(await methods(),['get']);
+  await pane();await button('resolve');
+  await page.waitForSelector('#toy-choice[open]');
+  await page.evaluate(data=>window.cloud=data,nextCloud);
+  for(const row of await page.locator('[data-source=local]').all())await row.tap();
+  await button('apply');await text('sync','变化');
+  assert.deepEqual(await stored(),branches);
+  assert.ok(!(await methods()).includes('set'));
+  await tap('#resume');
+
+  // If the remote slot changed during play, pause and ask before writing.
+  await page.setViewportSize({width:844,height:390});
+  await start({...initial,'marisaC.dat':c},cloud);await ready();
+  await page.evaluate(data=>window.cloud=data,nextCloud);
+  const recent=slot('marisaA.dat',23500);
+  await commit({'marisaA.dat':recent});await page.waitForSelector('#toy-choice[open]');
+  assert.ok(await page.locator('#prefs').isVisible());
+  assert.ok(!(await methods()).includes('set'));
+  assert.equal((await remoteFiles())['marisaA.dat'],newer);
+  await page.locator('[data-source=local]').first().tap();
+  await shot('during-play');
+  await button('apply');
+  await written(1);
+  assert.equal((await remoteFiles())['marisaA.dat'],recent);
+  assert.equal((await remoteFiles())['marisaC.dat'],c);
+  await ready();
+
+  // Failed writes stay on this device and get retried on reconnect or reload.
+  await start(initial,cloud);await ready();
+  await page.evaluate(()=>window.failWrite=true);
+  await commit({'marisaA.dat':newer});
+  await text('sync','留在本机');
+  assert.equal((await stored())['marisaA.dat'],newer);
+  assert.deepEqual(await remoteFiles(),initial);
+  await page.evaluate(()=>{window.failWrite=false;dispatchEvent(new Event('online'));});
+  await written(1);
+  assert.equal((await remoteFiles())['marisaA.dat'],newer);
+  await page.evaluate(()=>window.failWrite=true);
+  await commit({'marisaB.dat':different});await text('sync','留在本机');
+  await start(await stored(),await page.evaluate(()=>window.cloud));await ready();await written(1);
+  assert.equal((await remoteFiles())['marisaB.dat'],different);
+  await page.evaluate(()=>window.limitWrite=true);await commit({'marisaC.dat':c});await written(2);
+  assert.equal((await remoteFiles())['marisaC.dat'],c);
+  assert.ok(!(await methods()).includes('submit'));
+
+  // A late startup result must never mount new data into an active game.
+  await start({},cloud,true);await ready();
+  await page.evaluate(()=>window.finishRead());await page.waitForTimeout(150);
+  assert.deepEqual(await stored(),{});
+  await start({},{...cloud,k6_save_v1_0:'bad'});await ready();
+  assert.deepEqual(await stored(),{});assert.deepEqual(await methods(),['get']);
+  await pane();await text('sync','不完整');
+  await page.setViewportSize({width:390,height:844});
+  await button('auto');await tap('#resume');
+  const loads=sdkLoads;
+  await start({},cloud);await ready();
+  await commit({'marisaA.dat':newer});await page.waitForTimeout(400);
+  assert.deepEqual(await methods(),[]);assert.equal(sdkLoads,loads);
+  assert.deepEqual(await stored(),{'marisaA.dat':newer});
+  assert.deepEqual(requests,[]);
+  console.log('PASS startup, automatic saves, branch choices, offline retry, timeout, damaged data, opt-out');
   console.log('PASS optional Toy ZIP, no live services, rank, cloud, cancellation, rate limit, cache, resume, slot A',Buffer.from(a,'base64').length);
 }).catch(error=>{console.error(error);process.exitCode=1;});

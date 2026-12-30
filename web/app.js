@@ -219,7 +219,10 @@ updateSound();
 layout();
 store.onChange=(name,saved)=>{
   if(!saved)toast('浏览器未能保存，请在设置中导出存档',4000);
-  else if(name!=='keyconfig.dat')toast('已保存 · '+name[6],1300);
+  else if(name!=='keyconfig.dat'){
+    toast('已保存 · '+name[6],1300);
+    SaveStore.sync?.saved(name,store);
+  }
 };
 eventAction('rotate',()=>{pad.rotated=!pad.rotated;layout();});
 eventAction('full',toggleFull);
@@ -334,6 +337,9 @@ async function boot() {
   });
   audio.module=mod;
   applyLanguage();
+  // A deployment may supply a save provider. Finish any restore before
+  // the engine sees its first file, never in the middle of a running game.
+  if(SaveStore.sync)await SaveStore.sync.prepare(store,toast,openSettings);
   store.mount(mod.FS);
   if(mod._k6_boot())throw Error('无法启动游戏引擎，请确认数据文件完整并启用 WebGL 2。');
   heapKeys=mod._k6_keys();

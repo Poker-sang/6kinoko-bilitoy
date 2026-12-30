@@ -1,5 +1,5 @@
 // This file runs only in the optional Toy ZIP. Never infer a platform from
-// the referrer or a query string, and never block the game's boot on the SDK.
+// the referrer or a query string. Startup can always fall back to local saves.
 if(location.protocol!=='https:'||!/(^|\.)(bilibilitoy|bilibili)\.com$/i.test(location.hostname))return;
 const settings=document.getElementById('prefs'),scroll=document.getElementById('scroll');
 if(!settings||!scroll||typeof SaveStore!=='function')return;
@@ -12,8 +12,11 @@ ui.innerHTML=`
   <button id="toy-rank" aria-pressed="false">总分榜</button>
 </div>
 <section id="toy-cloud-pane">
+  <label class="toy-switch"><span>自动同步存档</span><input id="toy-auto" type="checkbox" role="switch"></label>
+  <p id="toy-sync" role="status"></p>
+  <button id="toy-resolve" class="primary" hidden>对比存档</button>
   <p id="toy-local"></p>
-  <p id="toy-remote">手动备份到当前 B 站账号。不会自动同步。</p>
+  <p id="toy-remote" hidden></p>
   <div class="actions"><button id="toy-upload">上传备份</button><button id="toy-download">从云端恢复</button></div>
 </section>
 <section id="toy-rank-pane" hidden>
@@ -67,13 +70,14 @@ function waitText(){
   const n=Math.ceil((retryAfter-Date.now())/1000);
   return '请求较多，请在 '+Math.max(1,n)+' 秒后重试。';
 }
-async function request(method,call){
+async function request(method,call,active){
   const ticket=view;
+  active??=()=>ticket===view&&supported();
   if(Date.now()<retryAfter)throw cleanError(waitText());
   const sdk=await loadSdk();
   if(typeof sdk[method]!=='function'||(typeof sdk.isSupport==='function'&&!await sdk.isSupport(method)))
     throw cleanError('当前 B 站环境不支持此功能。游戏与本地存档仍可用。');
-  if(ticket!==view||!supported())throw cleanError('操作已取消。');
+  if(!active())throw cleanError('操作已取消。');
   const value=await call(sdk);
   failures=retryAfter=0;
   return value;
@@ -107,13 +111,15 @@ function dismissServices(){
   element('entries').hidden=true;
   element('list').textContent='查看总榜';
   put('personal','');
-  put('remote','手动备份到当前 B 站账号。不会自动同步。');
+  put('remote','');
 }
 async function execute(task){
   if(busy||!supported())return;
+  if(syncing){note('正在核对云存档，请稍后再试。');return;}
   const ticket=view;
   busy=true;
   for(const id of actions)element(id).disabled=true;
+  element('auto').disabled=element('resolve').disabled=true;
   clearConfirm();
   note('正在处理…');
   let timer;
@@ -144,6 +150,8 @@ async function execute(task){
     clearTimeout(timer);
     busy=false;
     for(const id of actions)element(id).disabled=false;
+    element('auto').disabled=element('resolve').disabled=false;
+    if(reschedule) scheduleSync();
     if(ticket!==view&&supported()&&element('rank-pane').hidden)put('local','本机 · '+names(new SaveStore().files));
   }
 }
@@ -192,8 +200,7 @@ function showCloud(entry){
 }
 async function fetchCloud(active){
   if(cloud!==undefined&&Date.now()-cloudRead<10000)return cloud;
-  const items=await request('getCloudStorage',sdk=>sdk.getCloudStorage(cloudKeys));
-  const data=await decodeCloud(items);
+  const data=await readRemote(active);
   if(active())showCloud(data);
   return data;
 }
@@ -205,14 +212,16 @@ handle('upload',async active=>{
   const packet=await encodeCloud(store,before?.meta.count);
   await decodeCloud(packet.values);
   if(!active())return;
-  if(packet.meta.sha256===before?.meta.sha256)return '本机和云端备份相同，无需上传。';
+  if(sameFiles(store.files,before?.files))return '本机和云端备份相同，无需上传。';
   const warning=before?'将整份覆盖 '+date(before.meta.date)+' 的云备份（'+names(before.files)+'）。':'';
   confirmAction('将'+names(store.files)+'备份到当前 B 站账号。'+warning,'确认上传',async stillOpen=>{
     if(JSON.stringify(localBackup().files)!==JSON.stringify(store.files))return '本机存档已变化，请重新选择。';
-    const update=await encodeCloud(store,before?.meta.count);
-    if(!stillOpen())return;
-    await request('setCloudStorage',sdk=>sdk.setCloudStorage(update.values));
-    if(stillOpen())showCloud({files:store.files,meta:update.meta});
+    const fresh=await checkRemote(before,stillOpen);
+    const result=await uploadFiles(store,store.files,fresh,stillOpen);
+    if(stillOpen())showCloud(result);
+    acknowledge(store.files);
+    denied=false;
+    syncStatus(enabled?'已备份到云端。':disabledText);
     return '已备份到云端。';
   });
 });
@@ -223,10 +232,12 @@ handle('download',async active=>{
   if(!backup)return '尚无备份可恢复。';
   if(Object.entries(backup.files).every(([n,v])=>local.files[n]===v))return '对应的本地存档与云端相同。';
   confirmAction('使用 '+date(backup.meta.date)+' 的云备份替换本机'+names(backup.files)+'，保留其他槽位。将重新载入，未保存的进度会丢失。','确认恢复',async stillOpen=>{
+    await checkRemote(backup,stillOpen);
     const current=localBackup();
     if(!stillOpen())return;
     if(JSON.stringify(current.files)!==JSON.stringify(local.files))return '本机存档已变化，请重新确认。';
     current.restore(backup.files);
+    forgetPending(backup.files);
     location.reload();
   });
 });

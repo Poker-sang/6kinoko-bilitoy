@@ -60,7 +60,7 @@ async function decodeCloud(values){
 
 // Read-only implementation of src/squirrel/table_serialization.cpp. Tags are
 // the original 32-bit SQObjectType values, even on a 64-bit machine. Keep
-// only filename, status.score and result.savecount. Do not materialize maps.
+// only the filename, score and progress counters. Do not materialize maps.
 async function readSlot(store,name,text){
   if(typeof DecompressionStream!=='function')throw cleanError('当前浏览器缺少解压支持，仍可使用本地 JSON 备份。');
   if(!store.valid(name,text))throw broken();
@@ -78,7 +78,7 @@ async function readSlot(store,name,text){
   const data=new DataView(bytes.buffer,0,size),decoder=new TextDecoder();
   const NIL=0x01000001,INT=0x05000002,FLOAT=0x05000004,BOOL=0x01000008;
   const STRING=0x08000010,TABLE=0x0a000020,ARRAY=0x08000040;
-  let cursor=0,filename,score,saveCount;
+  let cursor=0,filename,score,saveCount,clearCount;
   function take(n){
     if(n<0||n>size-cursor)throw broken();
     const offset=cursor;cursor+=n;return offset;
@@ -101,6 +101,7 @@ async function readSlot(store,name,text){
         const value=integer();
         if(depth===2&&section==='status'&&key==='score')score=value;
         if(depth===2&&section==='result'&&key==='savecount')saveCount=value;
+        if(depth===2&&section==='result'&&key==='clearCount')clearCount=value;
       }else if(type===BOOL)take(1);
       else if(type===FLOAT)take(4);
       else if(type===STRING){
@@ -116,7 +117,7 @@ async function readSlot(store,name,text){
   }
   walk(1);
   if(cursor!==size||filename!==name||!Number.isInteger(score)||!Number.isInteger(saveCount))throw broken();
-  return {score,saveCount,slot:name[6]};
+  return {score,saveCount,clearCount,slot:name[6]};
 }
 async function bestSaved(store){
   let best;
