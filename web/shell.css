@@ -124,7 +124,8 @@ header img{width:1.6em;height:1.6em;margin-right:.42em;border-radius:18%}
   color:#e5e8c6;font-size:13px}
 .pause svg{width:17px;height:17px}
 #auto{left:var(--auto-x);top:var(--auto-y);display:flex;align-items:center;justify-content:center;
-  min-width:78px;height:40px;gap:6px;font-size:13px;color:#c7d4be}
+  min-width:78px;height:40px;gap:5px;font-size:13px;white-space:nowrap;color:#c7d4be}
+.landscape #auto{font-size:var(--auto-font)}
 #auto i{display:block;position:relative;width:31px;height:18px;border-radius:12px;
   background:#0b2521;box-shadow:inset 0 1px 3px #051916aa,0 1px 0 #bcdfbd48}
 #auto i:after{content:"";position:absolute;top:3px;left:3px;width:12px;height:12px;

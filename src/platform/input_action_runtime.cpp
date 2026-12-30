@@ -12,8 +12,15 @@
 
 namespace {
 const kinoko::input::Bindings& bindings() {
-    static const auto original=kinoko::input::classic_bindings();
-    return original;
+    using namespace kinoko::input;
+    static const auto web=[] {
+        auto result=classic_bindings();
+        // Combine both sources before counting frames, so pressing or releasing
+        // the action button during a run never interrupts the run.
+        result[Run].push_back({Source::Touch,Run});
+        return result;
+    }();
+    return web;
 }
 }
 extern "C" void kinoko_input_actions_update(KinokoInputManager* manager) {
@@ -21,6 +28,7 @@ extern "C" void kinoko_input_actions_update(KinokoInputManager* manager) {
     using namespace kinoko::input;
     static_assert(Count==19);
     Sample sample;
+    sample_touch_actions(sample);
     sample.x=manager->published.x;sample.y=manager->published.y;
     std::copy_n(manager->published.buttons,6,sample.buttons);
     for(int i=0;i<256;++i)sample.keys[i]=kinoko_input_key_down(i)!=0;

@@ -78,7 +78,8 @@ run(async({open,out,path,browser})=>{
   const jump=await center('#jump');
   await send('touchStart',pos(.74,0),{x:jump.x,y:jump.y,id:8});
   await page.evaluate(()=>playRoute('16'));
-  await pose(18,1,0);assert.equal(await page.evaluate(()=>inspectGame().pad.last),50);
+  await pose(18,1,0);assert.equal(await page.evaluate(()=>inspectGame().pad.last),(1<<10)|18);
+  assert.equal(await page.evaluate(()=>readGame('input.run > 0 && input.b3 == 0 && input.carry == 0 && input.attack == 0')),'true');
   await shot('jump');
   await send('touchCancel');await pose(0,0,0);
   await send('touchStart',pos(-.8,0));await send('touchMove',pos(.8,0));await send('touchEnd');

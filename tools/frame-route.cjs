@@ -41,10 +41,13 @@ run(async({open,browser,out,path,fs})=>{
     let steps=[],stamp=1000+timelineMs,at=0;
     const rgba=new Uint8Array(640*480*4);
     mod._k6_frame=(...args)=>{
+      // Snapshot the mask before hashing. The Promise can finish after
+      // later ticks have already changed pad.last (e.g. at the goal).
+      const last=pad.last;
       const wait=frame(...args),p=mod._k6_actors(),count=mod.HEAPF32[(p>>>2)+2];
       const actors=hash(mod.HEAPU8.slice(p,p+(3+9*count)*4));
       const keys=Array.from(new Int32Array(mod.HEAPU8.buffer,mod._k6_input(),8));
-      steps.push(actors.then(digest=>[args[0],pad.last,...keys,count,digest]));
+      steps.push(actors.then(digest=>[args[0],last,...keys,count,digest]));
       if(wait)throw Error('Unexpected wait in level: '+wait);
       return wait;
     };
@@ -80,6 +83,11 @@ run(async({open,browser,out,path,fs})=>{
     const result=await page.evaluate(([item,single])=>segment(item,single),[token,single]);
     assert.equal(result.delta,Number(token.split(':')[0]));
     assert.equal(result.actors.length,result.delta);
+    for(const [mask,last,...input] of result.actors){
+      assert.equal(mask,last);
+      assert.equal(mask&32,0,'Touch auto-run sent a yellow button press');
+      assert.equal(input[5],0,'Legacy X reached game scripts without a press');
+    }
     samples.push(result);
   }
   const stats=await page.evaluate(()=>window.stats);

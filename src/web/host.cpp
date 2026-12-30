@@ -72,6 +72,13 @@ Input Platform::consume_input() {
 }
 }
 
+// Bits 0..9 above use the remappable keyboard. Bit 10 bypasses the keyboard:
+// only the script's Run binding receives it, never b3, Attack or Carry.
+void kinoko::input::sample_touch_actions(Sample& sample) {
+    constexpr uint32_t auto_run = 1u << 10; // AUTO_RUN in web/controls.js
+    sample.touch[Run] = (touch & auto_run) != 0;
+}
+
 // Desktop-only replay launcher hooks. Ordinary native sessions follow this
 // same live-input branch. The web test harness drives the real poll boundary.
 bool kinoko_replay_begin_frame() { return true; }
@@ -90,9 +97,8 @@ EMSCRIPTEN_KEEPALIVE int k6_boot() try {
     started=true;
     return 0;
 } catch (const std::exception& e) { return fail(e.what()); }
-// X doubles as an action key. Limit the browser's automatic hold to the
-// original playable callback. Title, world, conversations, load transitions
-// and the native pause menu must receive the player's actual buttons only.
+// Restrict the touch run assist to playable frames. Menus, conversations
+// and transitions must receive only the player's actual buttons.
 EMSCRIPTEN_KEEPALIVE int k6_playing() {
     constexpr int player_group = 4; // GP_PLAYER in data/script/global
     if(!started || quit || !(kinoko_game_masks.update & player_group)) return 0;

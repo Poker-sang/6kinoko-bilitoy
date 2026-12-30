@@ -48,6 +48,7 @@ void advance(const Bindings& bindings,const Sample& sample,Frame& frame) {
             if(b.source==Source::Legacy) down|=legacy_count(static_cast<Action>(b.index),sample)>0;
             if(b.source==Source::Scan) down|=sample.keys[b.index];
             if(b.source==Source::Pad) down|=sample.pad[b.index];
+            if(b.source==Source::Touch) down|=sample.touch[b.index];
         }
         const auto previous=frame.held[a];
         auto value=down ? (previous==std::numeric_limits<int32_t>::max()?previous:previous+1):0;

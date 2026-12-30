@@ -141,11 +141,12 @@ function updateSound() {
 function updateAuto() {
   const on=prefs.autoRun;
   byId('auto').setAttribute('aria-checked',String(on));
-  byId('auto').title=on?'常跑已开启，点按切换到手动':'常跑已关闭，点按开启';
+  byId('auto').title=on?'自动奔跑已开启，点按切换为手动奔跑':'点按开启自动奔跑';
   byId('run').querySelector('b').textContent=on?'动作':'奔跑';
-  byId('run').setAttribute('aria-label',on?'临时松开跑键，抬手重新按下':'跑、攻击或搬运');
-  byId('slideRow').hidden=on;
-  byId('runHelp').hidden=!on;
+  byId('run').setAttribute('aria-label',on?'动作，按下攻击，按住搬运':'奔跑、攻击或搬运');
+  byId('runHelp').textContent=on?
+    '按黄色「动作」键攻击，按住可搬运，松手放开物品。想步行时，关闭自动奔跑。':
+    '按住黄色「奔跑」键加速。和键盘 X 键一样，它也能攻击或搬运。';
   byId('autoRun').checked=on;
 }
 function userGesture(){

@@ -15,7 +15,7 @@ inline constexpr const char* names[] = {"moveLeft", "moveRight", "moveUp", "move
     "jump", "attack", "run", "carry", "door", "pipeUp", "pipeDown", "confirm",
     "menuAcceptAlt", "pause", "useItem", "menuLeft", "menuRight", "menuUp", "menuDown"};
 struct Frame { int32_t held[Count]{}; uint8_t released[Count]{}; };
-enum class Source { Legacy, Scan, Pad };
+enum class Source { Legacy, Scan, Pad, Touch };
 struct Binding { Source source; int index; };
 using Bindings = std::array<std::vector<Binding>, Count>;
 struct Sample {
@@ -23,7 +23,10 @@ struct Sample {
     int32_t x{}, y{}, buttons[6]{};
     std::array<bool,256> keys{};
     std::array<bool,32> pad{};
+    // Direct actions from the web controls, independent of keyboard assignments.
+    std::array<bool,Count> touch{};
 };
+void sample_touch_actions(Sample&);
 Bindings classic_bindings();
 // Transactional: errors leave destination untouched. key resolver returns -1 on error.
 bool parse_bindings(std::string_view text, Bindings& destination, std::string& error,

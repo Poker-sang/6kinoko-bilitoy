@@ -25,7 +25,8 @@ module.exports=async page=>{
       const pad=inspectGame().pad;
       for(const item of sequence.split(/\s+/)){
         const [frames,mask=0]=item.split(':').map(Number);
-        // The yellow button is never touched. X is provided by auto-run.
+        // Ignore the recording's X bit. Touch auto-run supplies only Run.
+        // This route never presses the yellow action button.
         for(const up of [true,false]){
           for(const [key,id,dx,dy] of [[1,'stick',-.7,0],[2,'stick',.7,0],[4,'stick',0,-.7],[8,'stick',0,.7],[16,'jump',0,0],[128,'pause',0,0]]){
             if(!((held^mask)&key) || !!(mask&key)===up)continue;

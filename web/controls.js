@@ -5,7 +5,10 @@ const stick=byId('stick'),knob=stick.querySelector('.knob');
 const rocker=new DpadView(stick);
 const keys=[...document.querySelectorAll('[data-key]')];
 const directions=[...['west','east','north','south'].map(d=>stick.querySelector('.'+d))];
-const LEFT=1, RIGHT=2, UP=4, DOWN=8, JUMP=16, RUN=32, ITEM=64, PAUSE=128;
+const LEFT=1, RIGHT=2, UP=4, DOWN=8, JUMP=16, ACTION=32, ITEM=64, PAUSE=128;
+// Bits 8 and 9 are Escape and Enter. The web host routes bit 10 directly
+// to the Run action, independently of the legacy X button.
+const AUTO_RUN=1<<10;
 const scan={
   Escape:1,Digit1:2,Digit2:3,Digit3:4,Digit4:5,Digit5:6,Digit6:7,Digit7:8,Digit8:9,Digit9:10,Digit0:11,
   Minus:12,Equal:13,Backspace:14,Tab:15,KeyQ:16,KeyW:17,KeyE:18,KeyR:19,KeyT:20,KeyY:21,KeyU:22,
@@ -17,7 +20,7 @@ const scan={
   ControlRight:157,AltRight:184,Home:199,ArrowUp:200,PageUp:201,ArrowLeft:203,ArrowRight:205,End:207,
   ArrowDown:208,PageDown:209,Insert:210,Delete:211
 };
-const hint={ArrowLeft:LEFT,ArrowRight:RIGHT,ArrowUp:UP,ArrowDown:DOWN,KeyZ:JUMP,KeyX:RUN,KeyC:ITEM,KeyA:PAUSE};
+const hint={ArrowLeft:LEFT,ArrowRight:RIGHT,ArrowUp:UP,ArrowDown:DOWN,KeyZ:JUMP,KeyX:ACTION,KeyC:ITEM,KeyA:PAUSE};
 const aliases={Space:JUMP,Enter:JUMP,NumpadEnter:JUMP};
 const defaults={menuLanguage:'zh',autoRun:true,strictDown:true,slide:true,crisp:false,padStyle:'stick',padSize:100,gamepad:true,vibrate:false,rumble:false,muted:false};
 const prefs={...defaults};
@@ -84,6 +87,7 @@ function layout() {
     const toolBottom=t+tools+Math.min(14,.026*H);
     const pauseY=Math.min(mid-dia*.5-22,Math.max(toolBottom+70,mid-Math.max(dia*.78,dy*1.45)));
     pad.pause=set('pause',left,pauseY,74);
+    css('auto-font',clamp((rail-48)/4,11,13));
     set('auto',left,(toolBottom+pauseY-18)/2);
   } else {
     const tools=clamp(W*.105,32,46);
@@ -111,12 +115,14 @@ function layout() {
     pad.run=set('run',right-dx,mid-dy*.46,run);
     pad.item=set('item',right,mid-dy*1.35,item);
     pad.pause=set('pause',left,Math.max(y0+26,mid-Math.max(d*.72,dy*1.35)),74);
-    set('auto',w-r-4*tools-54,t+top*.5);
-    const brandWidth=W-4*tools-103-Math.min(18,W*.035);
-    css('brand-size',Math.min(brandWidth+10,top*2.85));
+    // Keep room for the four-character switch between the logo and toolbar.
+    const autoX=w-r-4*tools-63;
+    set('auto',autoX,t+top*.5);
+    const brandWidth=autoX-l-Math.min(18,W*.035)-51;
+    css('brand-size',Math.min(brandWidth,top*2.85));
     css('slot-y',y0+rest*.895);
   }
-  pad.targets=[[JUMP,pad.jump],[RUN,pad.run],[ITEM,pad.item],[PAUSE,pad.pause]];
+  pad.targets=[[JUMP,pad.jump],[ACTION,pad.run],[ITEM,pad.item],[PAUSE,pad.pause]];
   pad.clear();
 }
 
@@ -247,11 +253,11 @@ class Controller {
         // A press lifted between frames is still delivered by pending.
         p.pulses&=p.mask;
       }
-      else if(p.start===JUMP || p.start===RUN) {
+      else if(p.start===JUMP || p.start===ACTION) {
         const m=this.hit(x,y,12);
-        if(m===JUMP || m===RUN) {
-          const next=m | (p.start===RUN && prefs.slide && !prefs.autoRun ? RUN : 0);
-          p.mask=next;
+        if(m===JUMP || m===ACTION) {
+          // A thumb sliding from the yellow key can carry through a jump.
+          p.mask=m | (p.start===ACTION && prefs.slide ? ACTION : 0);
         } else if(Math.hypot(x-this.jump.x,y-this.jump.y)>this.jump.r+22 &&
                   Math.hypot(x-this.run.x,y-this.run.y)>this.run.r+22) p.mask=0;
       } else if(p.start===ITEM || p.start===PAUSE) p.mask=this.hit(x,y,18)===p.start?p.start:0;
@@ -333,7 +339,7 @@ class Controller {
       if(c.axes[1]<-.5||btn(12))current|=UP;
       if(c.axes[1]>.5||btn(13))current|=DOWN;
       if(btn(0))current|=JUMP;
-      if(btn(1)||btn(2)||btn(5))current|=RUN;
+      if(btn(1)||btn(2)||btn(5))current|=ACTION;
       if(btn(3))current|=ITEM;
       if(btn(9))current|=PAUSE;
       mask|=current;
@@ -392,11 +398,10 @@ class Controller {
       this.pending=this.taps=0;
       for(const p of this.points.values())p.pulses=0;
     }
-    // Preserve original X down/up semantics, including carrying across
-    // jumps and near-zero taps between frames. In automatic mode the
-    // yellow action key releases X temporarily, then presses it on lift.
+    // Never synthesize an X press or invert a real press. Only the yellow
+    // key supplies attack/carry, including one-tick taps and release edges.
     if(playing && prefs.gamepad && prefs.autoRun && this.virtual &&
-       !this.gamepad && !this.physical.size)bits^=RUN;
+       !this.gamepad && !this.physical.size)bits|=AUTO_RUN;
     this.last=bits;
     return bits;
   }

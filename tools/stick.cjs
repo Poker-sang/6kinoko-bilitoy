@@ -45,7 +45,7 @@ run(async({open,out,path,browser})=>{
     const m=c.sample(new Uint8Array(256),0,true);c.pointer(e(x+r*.7,y),'up');
     return m;
   });
-  assert.equal(pending,34);
+  assert.equal(pending,(1<<10)|2);
   await tap('options');await page.uncheck('#strictDown');await tap('resume');
   await move(x+r*.51,y+r*.51,10,'touchStart');
   await send('touchEnd');
@@ -71,6 +71,8 @@ run(async({open,out,path,browser})=>{
         const {pad}=inspectGame();
         const auto=box('#auto'),pause=box('#pause'),stick=box('#stick');
         const check=(bad,id)=>{if(bad)failures.push([size,id]);};
+        const label=box('#auto b');
+        check(label.height>24 || label.right>auto.right+1 || label.left<auto.left-1,'switch label overflow');
         check(auto.bottom>stick.top,'switch near stick');
         check(auto.y<top-1 || auto.x<left-1 || auto.right>innerWidth-right+1,'switch outside');
         for(const other of ['.brand','.system.left-system','.system.right-system','#pause','#display'])check(overlap(auto,box(other)),'switch over '+other);

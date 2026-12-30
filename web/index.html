@@ -67,7 +67,7 @@
     <button class="key run" data-key="32" id="run" aria-label="跑、攻击或搬运"><span><svg><use href="#i-run"/></svg><b>奔跑</b></span></button>
     <button class="key item" data-key="64" id="item" aria-label="使用道具"><span><svg><use href="#i-star"/></svg><b>道具</b></span></button>
     <button class="pause" data-key="128" id="pause" aria-label="游戏内暂停"><svg><use href="#i-pause"/></svg><b>暂停</b></button>
-    <button id="auto" role="switch" aria-checked="true" aria-label="触屏常跑"><i></i><b>常跑</b></button>
+    <button id="auto" role="switch" aria-checked="true" aria-label="触屏自动奔跑"><i></i><b>自动奔跑</b></button>
   </section>
   <div class="tip" id="tip" role="status" hidden></div>
   <div id="layer" hidden>
@@ -97,9 +97,9 @@
         <div class="row"><label for="padStyle">方向控制</label><select id="padStyle"><option value="stick">摇杆</option><option value="cross">十字键</option></select></div>
         <div class="row"><label for="padSize">按键大小</label><input type="range" id="padSize" min="80" max="120" step="5"><output id="scaleValue"></output></div>
         <label class="row">防误蹲<small>向下多推一点才会蹲下</small><input id="strictDown" type="checkbox"></label>
-        <label class="row">常跑<small>触屏进关后自动按住 X</small><input id="autoRun" type="checkbox"></label>
-        <p class="help" id="runHelp">左手控制方向，右手只需跳跃。按住黄色动作键可松开 X，抬手重新按下。要放下物品后持续步行，请关闭常跑。</p>
-        <label class="row" id="slideRow">滑动跑跳<small>按住奔跑，滑到跳跃时保持跑键</small><input id="slide" type="checkbox"></label>
+        <label class="row">自动奔跑<small>移动时加速，不自动搬运</small><input id="autoRun" type="checkbox" aria-describedby="runHelp"></label>
+        <p class="help" id="runHelp"></p>
+        <label class="row" id="slideRow">滑动跳跃<small>从黄键滑到跳跃，可带着物品跳</small><input id="slide" type="checkbox"></label>
         <label class="row">触摸振动<small id="vibrationHint">按键或换向时手机轻振</small><input id="vibrate" type="checkbox"></label>
         <label class="row" hidden>外接手柄振动<small>蓝牙或 USB 手柄</small><input id="rumble" type="checkbox"></label>
         <label class="row">显示虚拟手柄<input id="gamepad" type="checkbox"></label>
