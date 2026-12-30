@@ -106,7 +106,9 @@
         <label class="row">锐利像素<input id="crisp" type="checkbox"></label>
         <div class="row"><span>存档</span><small id="save-status">保存在此浏览器</small></div>
         <p class="help">第一关通关后，在地图上向下进入香霖堂。攒够 50 颗星，跳起顶紫色 SAVE 方块就能保存。导出只包含游戏已经保存的进度。</p>
-        <div class="actions"><button id="backup">导出存档</button><button id="restore">导入存档</button><input type="file" id="upload" hidden accept=".json,application/json"></div>
+        <div class="row" id="export-dat" hidden><span>导出原版 DAT</span><div class="actions" id="dat-downloads"></div></div>
+        <div class="actions"><button id="backup">备份全部 JSON</button><button id="restore">导入存档</button><input type="file" id="upload" hidden accept=".dat,.json,application/json,application/octet-stream"></div>
+        <p class="help">支持原版存档（如 marisaA.dat）和网页 JSON 备份。</p>
         <p id="note" role="status"></p>
       </div>
       <footer><button id="show-credits" aria-haspopup="dialog"><svg><use href="#i-star"/></svg>制作与致谢</button><button id="resume" class="primary"><svg><use href="#i-play"/></svg>继续游戏</button></footer>
@@ -157,6 +159,11 @@
     </section>
     <section id="message" role="alertdialog" aria-modal="true" aria-labelledby="msg-title" hidden>
       <img src="./cap.svg" alt=""><h2 id="msg-title"></h2><p id="msg-body"></p>
+      <div id="dat-import" hidden>
+        <div class="actions" id="dat-slots" role="group" aria-label="选择导入槽位"></div>
+        <p id="dat-target" aria-live="polite"></p>
+        <small id="dat-warning"></small>
+      </div>
       <div class="actions"><button id="cancel" hidden>取消</button><button class="primary" id="accept">继续游戏</button></div>
     </section>
   </div>

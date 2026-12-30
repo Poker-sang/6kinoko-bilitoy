@@ -74,11 +74,118 @@ class SaveStore {
   backup() {
     if(!Object.keys(this.files).length)throw Error('还没有存档，游戏保存后即可导出。');
     const json=JSON.stringify({format:this.id,files:this.files});
-    const url=URL.createObjectURL(new Blob([json],{type:'application/json'}));
+    this.download('6kinoko-'+new Date().toISOString().slice(0,10)+'.json',json,'application/json');
+  }
+  download(name,data,type='application/octet-stream'){
+    const url=URL.createObjectURL(new Blob([data],{type}));
     const a=document.createElement('a');
-    a.href=url;a.download='6kinoko-'+new Date().toISOString().slice(0,10)+'.json';
+    a.href=url;a.download=name;
     document.body.append(a);a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(url),30000);
+  }
+  // Read the original 32-bit Squirrel tags (src/squirrel/table_serialization.cpp).
+  // Keep the offset of the root filename for a transfer to a different slot.
+  async readSlot(text,name){
+    const broken=()=>Error('无法识别存档，请选择完整的 marisaA、B 或 C 的 DAT 文件。');
+    if(!this.valid(name||this.names[0],text))throw broken();
+    if(typeof DecompressionStream!=='function')throw Error('此浏览器不支持解压 DAT，请更新浏览器或使用 JSON 备份。');
+    const raw=this.decode(text);
+    const stream=new Blob([raw.subarray(4)]).stream().pipeThrough(new DecompressionStream('deflate'));
+    const reader=stream.getReader(),bytes=new Uint8Array(131072);
+    let size=0;
+    for(;;){
+      const {value,done}=await reader.read();
+      if(done)break;
+      if(size+value.length>bytes.length){await reader.cancel();throw broken();}
+      bytes.set(value,size);
+      size+=value.length;
+    }
+    const data=new DataView(bytes.buffer,0,size),decoder=new TextDecoder("utf-8",{ignoreBOM:true});
+    const NIL=0x01000001,INT=0x05000002,FLOAT=0x05000004,BOOL=0x01000008;
+    const STRING=0x08000010,TABLE=0x0a000020,ARRAY=0x08000040;
+    let cursor=0,slotOffset,filename,score,saveCount,clearCount;
+    function take(n){
+      if(n<0||n>size-cursor)throw broken();
+      const offset=cursor;cursor+=n;return offset;
+    }
+    function integer(){return data.getInt32(take(4),true);}
+    function str(){
+      const n=integer(),start=take(n);
+      return decoder.decode(bytes.subarray(start,start+n));
+    }
+    function walk(depth,section,limit){
+      if(depth>256)throw broken();
+      const seen=new Set();
+      for(;;){
+        const type=integer();
+        if(type===NIL)return;
+        const keyType=integer();
+        if(keyType!==INT&&keyType!==STRING)throw broken();
+        const key=keyType===INT?integer():str();
+        if(seen.has(key))throw broken();
+        seen.add(key);
+        if(limit!==undefined&&(keyType!==INT||key<0||key>=limit))throw broken();
+        if(type===INT){
+          const value=integer();
+          if(depth===2&&section==='status'&&key==='score')score=value;
+          if(depth===2&&section==='result'&&key==='savecount')saveCount=value;
+          if(depth===2&&section==='result'&&key==='clearCount')clearCount=value;
+        }else if(type===BOOL)take(1);
+        else if(type===FLOAT)take(4);
+        else if(type===STRING){
+          const value=str();
+          if(depth===1&&key==='filename'){
+            if(!/^marisa[ABC]\.dat$/.test(value))throw broken();
+            filename=value;
+            slotOffset=cursor-value.length+6;
+          }
+        }else if(type===TABLE)walk(depth+1,key);
+        else if(type===ARRAY){
+          const count=integer();
+          if(count<0||count>1048576)throw broken();
+          walk(depth+1,key,count);
+        }else throw broken();
+      }
+    }
+    walk(1);
+    if(cursor!==size||!filename||(name&&filename!==name)||!Number.isInteger(score)||!Number.isInteger(saveCount))throw broken();
+    return {score,saveCount,clearCount,slot:filename[6],filename,slotOffset,bytes:bytes.subarray(0,size),text};
+  }
+  async transfer(entry,name){
+    if(name===entry.filename)return entry.text;
+    if(!this.names.slice(0,3).includes(name))throw Error('槽位无效。');
+    if(typeof CompressionStream!=='function')throw Error('此浏览器不支持更换槽位，请导入到原槽位。');
+    const bytes=entry.bytes.slice();
+    bytes[entry.slotOffset]=name.charCodeAt(6);
+    const stream=new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate'));
+    const compressed=new Uint8Array(await new Response(stream).arrayBuffer());
+    const raw=new Uint8Array(compressed.length+4);
+    new DataView(raw.buffer).setUint32(0,compressed.length,true);
+    raw.set(compressed,4);
+    const text=this.encode(raw);
+    await this.readSlot(text,name);
+    return text;
+  }
+  snapshot(){
+    const latest=new SaveStore();
+    if(!this.persistent||!latest.persistent)throw Error('此浏览器无法保存，不能导入存档。');
+    if(latest.damaged)throw Error('本机存档读取异常，请先备份并检查存档。');
+    return latest.files;
+  }
+  importSlot(name,before,after){
+    // Re-read after the confirmation, retaining other tabs' slots and bindings.
+    const files=this.snapshot();
+    if(files[name]!==before)throw Error('槽位 '+name[6]+' 已有变化，请重新选择文件并核对。');
+    const previous=this.db.getItem(this.id);
+    this.db.setItem(this.id,JSON.stringify({...files,[name]:after}));
+    try{
+      SaveStore.sync?.imported(name,before,after);
+    }catch(error){
+      // Do not reload with a replacement that could not be queued.
+      if(previous===null)this.db.removeItem(this.id);
+      else this.db.setItem(this.id,previous);
+      throw error;
+    }
   }
   async parse(file) {
     if(!file || file.size>730000)throw Error('请选择本游戏导出的存档文件。');
@@ -87,18 +194,7 @@ class SaveStore {
     for(const [name,text] of Object.entries(data.files)) {
       if(!this.valid(name,text))throw Error('存档格式错误，请使用完整的备份文件。');
       if(name==='keyconfig.dat') continue;
-      if(typeof DecompressionStream==='function') {
-        const reader=new Blob([this.decode(text).subarray(4)]).stream()
-          .pipeThrough(new DecompressionStream('deflate')).getReader();
-        let length=0;
-        for(;;) {
-          const {done,value}=await reader.read();
-          if(done)break;
-          length+=value.length;
-          if(length>131072){await reader.cancel();throw Error('存档过大。');}
-        }
-        if(!length)throw Error('存档内容为空。');
-      }
+      if(typeof DecompressionStream==='function')await this.readSlot(text,name);
     }
     return data.files;
   }

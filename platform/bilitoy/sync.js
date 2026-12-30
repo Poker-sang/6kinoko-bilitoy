@@ -1,5 +1,5 @@
 // This provider is installed by the optional ZIP only. The game owns the
-// save points. Only known descendants can automatically replace a remote DAT.
+// save points. Auto-replace only proven ancestors or an explicitly approved DAT.
 const syncKey='6kinoko.toy.sync.v1',queueKey=syncKey+'.pending';
 const slots=['marisaA.dat','marisaB.dat','marisaC.dat'];
 let enabled=true,syncing=false,reschedule=false,conflict=false,denied=false;
@@ -312,6 +312,18 @@ SaveStore.sync={
       if(store.persistent&&enabled)
         document.getElementById('welcome-backup').textContent='存档后自动同步到 B 站。离线时请留好本机备份。';
     }
+  },
+  get autoSync(){return enabled;},
+  imported(name,before,after){
+    if(!enabled)return;
+    if(syncing||busy)throw cleanError('正在同步，请稍后再导入。');
+    // Persist synchronously before reload. Retain other slots' pending writes,
+    // including saves made in another tab while the picker was open.
+    const queue=JSON.parse(localStorage.getItem(queueKey)||'{}');
+    if(!queue||typeof queue!=='object'||Array.isArray(queue))throw cleanError('无法读取同步记录。');
+    const importId=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+    queue[name]={before,after,date:Date.now(),importId};
+    localStorage.setItem(queueKey,JSON.stringify(queue));
   },
   saved(name,store){
     if(!slots.includes(name))return;

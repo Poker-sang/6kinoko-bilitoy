@@ -5,6 +5,7 @@ const historyKey='6kinoko.toy.sync.v1.history',maxVersions=128;
 let localHistory={},historyReady=Promise.resolve();
 const fingerprint=text=>checksum(Uint8Array.from(atob(text),c=>c.charCodeAt(0)));
 const unknownVersion=sha256=>({sha256,date:0});
+const validImport=id=>typeof id==='string'&&/^[0-9a-f]{32}$/.test(id);
 
 async function checkedHistory(files,raw){
   const result={};
@@ -15,11 +16,12 @@ async function checkedHistory(files,raw){
     if(!line.every(v=>{
       if(typeof v?.sha256!=='string'||!/^[0-9a-f]{64}$/.test(v.sha256)||seen.has(v.sha256)||
          !Number.isSafeInteger(v.date)||v.date<0||v.date>8640000000000000)return false;
+      if(v.importId!==undefined&&!validImport(v.importId))return false;
       seen.add(v.sha256);
       return true;
     }))continue;
     if(line[0].sha256!==await fingerprint(files[k]))continue;
-    result[k]=line.map(({sha256,date})=>({sha256,date}));
+    result[k]=line.map(({sha256,date,importId})=>importId?{sha256,date,importId}:{sha256,date});
   }
   return result;
 }
@@ -53,10 +55,17 @@ async function initHistory(files){
   // They also bridge a tab closed between a local write and its async hash.
   for(const k of slots){
     const pending=changes[k];
-    if(!pending?.before||localHistory[k]||pending.after!==files[k])continue;
+    if(!pending||pending.after!==files[k])continue;
+    const date=Number.isSafeInteger(pending.date)&&pending.date>0?pending.date:0;
+    // An import is an independent snapshot, even with a higher save counter.
+    // Keep any subsequent ordinary saves that already have a verified chain.
+    if(validImport(pending.importId)){
+      if(!localHistory[k])localHistory[k]=[{sha256:await fingerprint(files[k]),date,importId:pending.importId}];
+      continue;
+    }
+    if(!pending.before||localHistory[k])continue;
     try{
       const last=await checkedHistory({[k]:pending.before},stored);
-      const date=Number.isSafeInteger(pending.date)&&pending.date>0?pending.date:0;
       localHistory[k]=await versionAfter(last[k],k,pending.before,files[k],date);
     }catch(_){ /* Unreadable legacy metadata cannot establish a parent. */ }
   }
@@ -72,9 +81,11 @@ function matchingLine(a,b,head){
   const left=a?.[0]?.sha256===head?a:null;
   const right=b?.[0]?.sha256===head?b:null;
   if(!left||!right)return left||right||[unknownVersion(head)];
+  // When the DATs match, retain a known import boundary over an old branch.
+  if(right[0].importId||left[0].importId)return right[0].importId?right:left;
   // Never splice incompatible histories just because the current bytes match.
   const longer=left.length>=right.length?left:right,shorter=longer===left?right:left;
-  const fork=shorter.findIndex((v,i)=>v.sha256!==longer[i].sha256);
+  const fork=shorter.findIndex((v,i)=>v.sha256!==longer[i].sha256||v.importId!==longer[i].importId);
   return fork<0?longer:longer.slice(0,fork);
 }
 async function historyFor(files,remote){
@@ -118,8 +129,12 @@ function descends(line,head,other,ancestor){
   // When both devices know the older history their overlapping parents
   // must agree. A contradictory chain is not safe to fast-forward.
   if(other?.[0]?.sha256===ancestor){
-    for(let i=1;i<other.length&&at+i<line.length;i++)
-      if(other[i].sha256!==line[at+i].sha256)return false;
+    // The same bytes may have been deliberately imported again. A device
+    // still on the pre-import branch must not silently reverse a rollback.
+    for(let i=0;i<other.length&&at+i<line.length;i++){
+      const version=other[i],parent=line[at+i];
+      if(version.sha256!==parent.sha256||version.importId&&version.importId!==parent.importId)return false;
+    }
   }
   return true;
 }
@@ -131,6 +146,14 @@ async function compareSlots(here,remote){
     if(!here[k]){down[k]=there[k];continue;}
     if(!there[k]){
       if(changes[k]?.after===here[k])up[k]=here[k];
+      continue;
+    }
+    // A local overwrite only authorizes replacing those exact old bytes.
+    // In particular, a deliberate rollback must not be undone at next boot.
+    const pending=changes[k];
+    if(validImport(pending?.importId)&&pending.after===here[k]){
+      if(pending.before===there[k])up[k]=here[k];
+      else conflicts.push(k);
       continue;
     }
     const a=await fingerprint(here[k]),b=await fingerprint(there[k]);

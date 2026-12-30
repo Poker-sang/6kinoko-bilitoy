@@ -91,6 +91,21 @@ function openSettings() {
   const slots=Object.keys(store.files).filter(n=>n.startsWith('marisa')).map(n=>n[6]).sort();
   byId('save-status').textContent=store.persistent ?
     (slots.length?'本地已有存档 '+slots.join('、'):'此浏览器还没有存档'):'仅保留到本页关闭，请及时导出';
+  const downloads=byId('dat-downloads');
+  downloads.replaceChildren();
+  byId('export-dat').hidden=!slots.length;
+  for(const slot of slots){
+    const name='marisa'+slot+'.dat',button=document.createElement('button');
+    button.textContent=slot;
+    button.setAttribute('aria-label','导出 '+name);
+    button.onclick=()=>{
+      try{
+        store.download(name,store.decode(store.files[name]));
+        byId('note').textContent='已请求下载 '+name+'，请确认文件已保存。';
+      }catch(_){byId('note').textContent='无法导出此槽位。';}
+    };
+    downloads.append(button);
+  }
   byId('note').textContent='';
   layer.hidden=settings.hidden=false;
   dialog.hidden=true;
@@ -105,6 +120,9 @@ function dismiss() {
   sync();
 }
 function message(title,body,action='继续游戏',fn=dismiss,cancel=null) {
+  byId('dat-import').hidden=true;
+  byId('dat-slots').replaceChildren();
+  byId('accept').disabled=byId('cancel').disabled=false;
   byId('msg-title').textContent=title;
   byId('msg-body').textContent=body;
   byId('accept').textContent=action;
@@ -263,11 +281,74 @@ eventAction('backup',()=>{
   try { store.backup();byId('note').textContent='已请求下载备份，请确认文件已保存。'; }
   catch(e) {byId('note').textContent=e.message;}
 });
+function backToSaves(){
+  dismiss();
+  openSettings();
+  byId('restore').scrollIntoView({block:'center'});
+}
+function slotProgress(entry){
+  return entry.score.toLocaleString('zh-CN')+' 分'+
+    (entry.clearCount>=0?' · 已过 '+entry.clearCount+' 关':'');
+}
+async function previewDat(file){
+  if(file.size>131076)throw Error('文件过大，请选择原版槽位存档。');
+  const entry=await store.readSlot(store.encode(new Uint8Array(await file.arrayBuffer())));
+  const files=store.snapshot(),names=store.names.slice(0,3),current={};
+  for(const name of names)if(files[name]){
+    try{current[name]=slotProgress(await store.readSlot(files[name],name));}
+    catch(_){current[name]='已有存档，进度无法读取';}
+  }
+  if(settings.hidden)return;
+  let target=entry.filename;
+  const slots=byId('dat-slots'),accept=byId('accept'),cancel=byId('cancel');
+  const status=byId('dat-target');
+  message('选择导入槽位','原档 '+entry.slot+' · '+slotProgress(entry),'确认导入',async()=>{
+    const name=target;
+    accept.disabled=cancel.disabled=true;
+    for(const b of slots.children)b.disabled=true;
+    try{
+      const text=await store.transfer(entry,name);
+      if(stopped||byId('dat-import').hidden)return;
+      store.importSlot(name,files[name],text);
+      location.reload();
+    }catch(error){
+      message('导入失败',error instanceof DOMException?'无法写入存档，请检查浏览器的存储空间。':error.message,'返回设置',backToSaves);
+    }
+  },backToSaves);
+  byId('dat-import').hidden=false;
+  byId('dat-warning').textContent=SaveStore.sync?.autoSync?
+    '导入后重载并同步云端，未保存的进度会丢失。':'导入后将重新载入，未保存的进度会丢失。';
+  function select(name){
+    target=name;
+    for(const b of slots.children)b.setAttribute('aria-pressed',String(b.dataset.slot===target[6]));
+    status.classList.toggle('overwrite',!!files[name]);
+    status.textContent=files[name]?'将覆盖 '+name[6]+' 槽 · '+current[name]:'将写入空槽位 '+name[6];
+    accept.textContent=files[name]?'确认覆盖 '+name[6]:'导入到 '+name[6];
+  }
+  for(const name of names){
+    const button=document.createElement('button'),detail=document.createElement('small');
+    button.dataset.slot=button.textContent=name[6];
+    detail.textContent=files[name]?'已有存档':'空槽位';
+    button.append(detail);
+    button.onclick=()=>select(name);
+    slots.append(button);
+  }
+  select(target);
+}
 eventAction('restore',()=>byId('upload').click());
 byId('upload').addEventListener('change',async e=>{
   const file=e.target.files?.[0];
   if(!file)return;
   e.target.value='';
+  byId('note').textContent='';
+  if(/\.dat$/i.test(file.name)){
+    try{await previewDat(file);}
+    catch(error){
+      byId('note').textContent=error.constructor===Error?error.message:'无法读取 DAT，请检查存档是否完整。';
+      byId('note').scrollIntoView({block:'nearest'});
+    }
+    return;
+  }
   try {
     const files=await store.parse(file);
     const names=Object.keys(files).map(n=>n==='keyconfig.dat'?'按键设置':'存档 '+n[6]);
@@ -275,7 +356,7 @@ byId('upload').addEventListener('change',async e=>{
     message('导入备份','将替换'+names.join('、')+'，随后重新载入游戏。未保存的游玩进度会丢失。','确认导入',()=>{
       try {store.restore(files);location.reload();}
       catch(error){message('导入失败',error.message);}
-    },()=>{dismiss();openSettings();});
+    },backToSaves);
   } catch(_) {byId('note').textContent='文件无法读取，请选择此游戏导出的完整 JSON 备份。';}
 });
 for(const event of ['gamepadconnected','gamepaddisconnected']){

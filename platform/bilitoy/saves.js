@@ -50,11 +50,8 @@ async function decodeCloud(values){
     const store=new SaveStore();
     const files=await store.parse(new Blob([raw]));
     if(!files||typeof files!=='object'||Array.isArray(files))throw broken();
-    // Refuse invalid compressed tables before enabling restore. This check is
-    // local. No slot, file, key configuration or player name goes to the board.
-    for(const [name,text] of Object.entries(files)){
-      if(name!=='keyconfig.dat')await readSlot(store,name,text);
-    }
+    // SaveStore.parse validates each table when decompression is available.
+    if(typeof DecompressionStream!=='function'&&slots.some(k=>files[k]))throw broken();
     // Keep the v1 payload readable in old clients. Unknown or inconsistent
     // history is not evidence of ancestry, even when the DAT itself is valid.
     const history=await checkedHistory(files,JSON.parse(raw).history);
@@ -62,66 +59,10 @@ async function decodeCloud(values){
   }catch(error){throw error.display?error:broken();}
 }
 
-// Read-only implementation of src/squirrel/table_serialization.cpp. Tags are
-// the original 32-bit SQObjectType values, even on a 64-bit machine. Keep
-// only the filename, score and progress counters. Do not materialize maps.
 async function readSlot(store,name,text){
   if(typeof DecompressionStream!=='function')throw cleanError('当前浏览器缺少解压支持，仍可使用本地 JSON 备份。');
-  if(!store.valid(name,text))throw broken();
-  const raw=store.decode(text);
-  const stream=new Blob([raw.subarray(4)]).stream().pipeThrough(new DecompressionStream('deflate'));
-  const reader=stream.getReader(),bytes=new Uint8Array(131072);
-  let size=0;
-  for(;;){
-    const {value,done}=await reader.read();
-    if(done)break;
-    if(size+value.length>bytes.length){await reader.cancel();throw broken();}
-    bytes.set(value,size);
-    size+=value.length;
-  }
-  const data=new DataView(bytes.buffer,0,size),decoder=new TextDecoder();
-  const NIL=0x01000001,INT=0x05000002,FLOAT=0x05000004,BOOL=0x01000008;
-  const STRING=0x08000010,TABLE=0x0a000020,ARRAY=0x08000040;
-  let cursor=0,filename,score,saveCount,clearCount;
-  function take(n){
-    if(n<0||n>size-cursor)throw broken();
-    const offset=cursor;cursor+=n;return offset;
-  }
-  function integer(){return data.getInt32(take(4),true);}
-  function str(){
-    const n=integer(),start=take(n);
-    return decoder.decode(bytes.subarray(start,start+n));
-  }
-  function walk(depth,section,limit){
-    if(depth>256)throw broken();
-    for(;;){
-      const type=integer();
-      if(type===NIL)return;
-      const keyType=integer();
-      if(keyType!==INT&&keyType!==STRING)throw broken();
-      const key=keyType===INT?integer():str();
-      if(limit!==undefined&&(keyType!==INT||key<0||key>=limit))throw broken();
-      if(type===INT){
-        const value=integer();
-        if(depth===2&&section==='status'&&key==='score')score=value;
-        if(depth===2&&section==='result'&&key==='savecount')saveCount=value;
-        if(depth===2&&section==='result'&&key==='clearCount')clearCount=value;
-      }else if(type===BOOL)take(1);
-      else if(type===FLOAT)take(4);
-      else if(type===STRING){
-        const value=str();
-        if(depth===1&&key==='filename')filename=value;
-      }else if(type===TABLE)walk(depth+1,key);
-      else if(type===ARRAY){
-        const count=integer();
-        if(count<0||count>1048576)throw broken();
-        walk(depth+1,key,count);
-      }else throw broken();
-    }
-  }
-  walk(1);
-  if(cursor!==size||filename!==name||!Number.isInteger(score)||!Number.isInteger(saveCount))throw broken();
-  return {score,saveCount,clearCount,slot:name[6]};
+  try{return await store.readSlot(text,name);}
+  catch(_){throw broken();}
 }
 async function bestSaved(store){
   let best;

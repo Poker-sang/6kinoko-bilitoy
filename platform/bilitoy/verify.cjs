@@ -279,6 +279,57 @@ run(async({browser,out,errors})=>{
   assert.deepEqual((await readHistory())[A].map(v=>v.sha256),[hash(newer),hash(a)]);
   await freshHistory();
   console.log('PASS raw DAT SHA-256, both directions, multiple parents, clock skew, mixed slots, legacy and invalid history');
+  // Import through the actual picker, including reload and a second cloud read.
+  const pick=async data=>{
+    await page.locator('#upload').setInputFiles({name:'player.dat',mimeType:'application/octet-stream',
+      buffer:Buffer.from(data,'base64')});
+    await page.waitForSelector('#dat-import');
+  };
+  const applyDat=()=>Promise.all([page.waitForEvent('load'),tap('#accept')]);
+  await start(updated,nextCloud);await ready();await tap('#options');
+  await pick(a);
+  assert.equal(await page.locator('#accept').innerText(),'确认覆盖 A');
+  await tap('#cancel');
+  assert.deepEqual(await stored(),updated);assert.deepEqual(await methods(),['get']);
+  await pick(a);await applyDat();await ready();await written(1);
+  const rolledBack={...updated,[A]:a};
+  assert.deepEqual(await stored(),rolledBack);
+  assert.deepEqual(await remoteFiles(),rolledBack);
+  assert.deepEqual(await methods(),['get','get','set']);
+  const importedLine=unpack(await page.evaluate(()=>window.cloud)).history[A];
+  assert.deepEqual(importedLine.map(v=>v.sha256),[hash(a)]);
+  assert.ok(importedLine[0].date>0);
+  assert.match(importedLine[0].importId,/^[0-9a-f]{32}$/);
+  const rollbackCloud=await page.evaluate(()=>window.cloud);
+  // A device with pre-import history must not silently undo a rollback.
+  await page.evaluate(([k,line])=>localStorage.setItem(k,JSON.stringify({'marisaA.dat':line})),[historyKey,firstLine]);
+  await start(updated,rollbackCloud);await page.waitForSelector('#toy-choice[open]');
+  assert.deepEqual(await methods(),['get']);assert.deepEqual(await stored(),updated);
+  await tap('[data-source=cloud]');await button('apply');await ready();
+  assert.deepEqual(await stored(),rolledBack);
+  await commit({[A]:newer});await written(1);
+  const continued=unpack(await page.evaluate(()=>window.cloud));
+  assert.equal(continued.history[A][1].importId,importedLine[0].importId);
+  assert.deepEqual(continued.files,updated);
+  // A different device changed A after preview. Even a known descendant
+  // must not overwrite the import automatically.
+  await start({...initial,[A]:mid},packet({format:storeId,files:{...initial,[A]:mid}}));
+  await ready();await tap('#options');await pick(a);
+  await page.evaluate(data=>sessionStorage.setItem('cloud',JSON.stringify(data)),nextCloud);
+  await applyDat();await page.waitForSelector('#toy-choice[open]');
+  assert.deepEqual(await methods(),['get']);
+  assert.equal((await stored())[A],a);assert.equal((await remoteFiles())[A],newer);
+  await tap('[data-source=local]');await button('apply');await ready();await written(1);
+  assert.deepEqual(await remoteFiles(),rolledBack);
+  // An empty imported slot is queued even if the SDK cannot be reached.
+  await start(initial,legacy);await ready();await tap('#options');await pick(c);
+  denySdk=true;await applyDat();await ready();
+  assert.equal((await stored())[C],c);assert.deepEqual(await methods(),[]);
+  assert.ok(await page.evaluate(k=>JSON.parse(localStorage.getItem(k))['marisaC.dat'].importId,pendingKey));
+  denySdk=false;await page.reload();await ready();await written(1);
+  assert.deepEqual(await remoteFiles(),rolledBack);
+  await freshHistory();
+  console.log('PASS DAT overwrite, explicit rollback, cancellation, remote changes and retry');
   // Another device has diverged. A score alone must never break a tie.
   const branches={'marisaA.dat':newer,'marisaB.dat':different,'marisaC.dat':c};
   await start(branches,cloud);
@@ -361,7 +412,10 @@ run(async({browser,out,errors})=>{
   await start({},cloud);await ready();
   await commit({'marisaA.dat':newer});await page.waitForTimeout(400);
   assert.deepEqual(await methods(),[]);assert.equal(sdkLoads,loads);
-  assert.deepEqual(await stored(),{'marisaA.dat':newer});
+  await tap('#options');await pick(a);await applyDat();await ready();
+  assert.deepEqual(await stored(),{[A]:a});
+  assert.deepEqual(await methods(),[]);assert.equal(sdkLoads,loads);
+  assert.equal(await page.evaluate(k=>localStorage.getItem(k),pendingKey),null);
   assert.deepEqual(requests,[]);
   console.log('PASS startup, automatic saves, branch choices, offline retry, timeout, damaged data, opt-out');
   console.log('PASS optional Toy ZIP, no live services, rank, cloud, cancellation, rate limit, cache, resume, slot A',Buffer.from(a,'base64').length);
