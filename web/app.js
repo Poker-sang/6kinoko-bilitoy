@@ -4,6 +4,8 @@ const store=new SaveStore();
 const audio=new KinokoSound();
 const layer=byId('layer'),dialog=byId('message'),settings=byId('prefs');
 const credits=new Credits(settings,dismiss);
+const extras=new GameExtras(store,settings,message,dismiss,slotProgress);
+const editor=pad.editor=new LayoutEditor(settings,store);
 const welcome=byId('welcome'),welcomeKey='6kinoko.web.welcome.v1';
 function hasAcknowledged(){
   for(const key of ['localStorage','sessionStorage']){
@@ -114,12 +116,17 @@ function openSettings() {
   byId('close').focus({preventScroll:true});
 }
 function dismiss() {
+  extras.hide();
+  editor.finish(false,false);
   credits.hide();
   layer.hidden=welcome.hidden=settings.hidden=dialog.hidden=true;
   document.activeElement?.blur();
   sync();
 }
 function message(title,body,action='继续游戏',fn=dismiss,cancel=null) {
+  dialog.classList.remove('rewind-confirm');
+  extras.hide();
+  editor.finish(false,false);
   byId('dat-import').hidden=true;
   byId('dat-slots').replaceChildren();
   byId('accept').disabled=byId('cancel').disabled=false;
@@ -351,10 +358,11 @@ byId('upload').addEventListener('change',async e=>{
   }
   try {
     const files=await store.parse(file);
+    const before=store.rawSlots();
     const names=Object.keys(files).map(n=>n==='keyconfig.dat'?'按键设置':'存档 '+n[6]);
     if(settings.hidden)return;
     message('导入备份','将替换'+names.join('、')+'，随后重新载入游戏。未保存的游玩进度会丢失。','确认导入',()=>{
-      try {store.restore(files);location.reload();}
+      try {store.restore(files,'json',before);location.reload();}
       catch(error){message('导入失败',error.message);}
     },backToSaves);
   } catch(_) {byId('note').textContent='文件无法读取，请选择此游戏导出的完整 JSON 备份。';}
@@ -388,7 +396,9 @@ document.addEventListener('keydown',e=>{
   if(e.code==='Escape' && !e.repeat) {
     if(!dialog.hidden){if(!byId('cancel').hidden)byId('cancel').click();return;}
     e.preventDefault();
-    if(!credits.panel.hidden)credits.back();
+    if(editor.editing)editor.finish(false);
+    else if(extras.view)extras.back();
+    else if(!credits.panel.hidden)credits.back();
     else if(settings.hidden)openSettings();else dismiss();
     return;
   }

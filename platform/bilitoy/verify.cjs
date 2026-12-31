@@ -301,12 +301,31 @@ run(async({browser,out,errors})=>{
   assert.ok(importedLine[0].date>0);
   assert.match(importedLine[0].importId,/^[0-9a-f]{32}$/);
   const rollbackCloud=await page.evaluate(()=>window.cloud);
+  // The rollback itself is reversible. Restore the snapshot via the local
+  // history UI, then let startup perform the same guarded upload as for DAT.
+  const timeline=()=>page.evaluate(()=>new SaveStore().timeline('marisaA.dat'));
+  assert.equal((await timeline())[1].text,newer);
+  await page.evaluate(data=>sessionStorage.setItem('cloud',JSON.stringify(data)),rollbackCloud);
+  await tap('#options');await tap('#show-time');
+  await page.locator('#versions button:enabled').first().tap();
+  assert.match(await page.locator('#msg-body').innerText(),/同步云端/);
+  await tap('#cancel');assert.deepEqual(await stored(),rolledBack);
+  await page.locator('#versions button:enabled').first().tap();
+  await applyDat();await ready();await written(1);
+  assert.deepEqual(await stored(),updated);assert.deepEqual(await remoteFiles(),updated);
+  assert.deepEqual(await methods(),['get','get','set']);
+  assert.equal((await timeline())[0].source,'rewind');
+  const version=unpack(await page.evaluate(()=>window.cloud)).history[A];
+  assert.notEqual(version[0].importId,importedLine[0].importId);
+  await freshHistory();
   // A device with pre-import history must not silently undo a rollback.
   await page.evaluate(([k,line])=>localStorage.setItem(k,JSON.stringify({'marisaA.dat':line})),[historyKey,firstLine]);
   await start(updated,rollbackCloud);await page.waitForSelector('#toy-choice[open]');
   assert.deepEqual(await methods(),['get']);assert.deepEqual(await stored(),updated);
   await tap('[data-source=cloud]');await button('apply');await ready();
   assert.deepEqual(await stored(),rolledBack);
+  assert.equal((await timeline())[0].source,'cloud');
+  assert.equal((await timeline())[1].text,newer);
   await commit({[A]:newer});await written(1);
   const continued=unpack(await page.evaluate(()=>window.cloud));
   assert.equal(continued.history[A][1].importId,importedLine[0].importId);

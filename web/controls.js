@@ -37,15 +37,16 @@ function layout() {
   const W=w-l-r,H=h-t-b;
   const landscape=W>=H*1.205;
   const size=prefs.padSize/100;
+  const showPad=prefs.gamepad||!!pad.editor?.editing;
   shell.classList.toggle('landscape',landscape);
   shell.classList.toggle('portrait',!landscape);
   shell.classList.toggle('tiny',W<355);
   shell.classList.toggle('sharp',prefs.crisp);
-  shell.classList.toggle('nopad',!prefs.gamepad);
+  shell.classList.toggle('nopad',!showPad);
   shell.classList.remove('stack-tools');
   shell.classList.toggle('dpad',prefs.padStyle==='cross');
   stick.setAttribute('aria-label',prefs.padStyle==='cross'?'八方向十字键':'八方向摇杆');
-  rocker.show(prefs.padStyle==='cross' && prefs.gamepad);
+  rocker.show(prefs.padStyle==='cross' && showPad);
   const css=(name,value)=>shell.style.setProperty('--'+name,value+'px');
   css('in-t',t);css('in-r',r);css('in-b',b);css('in-l',l);
   const set=(name,x,y,d)=>{
@@ -59,7 +60,7 @@ function layout() {
   };
   if (landscape) {
     // Reserve two thumb rails. A wide phone can use all of its height.
-    const railMin=prefs.gamepad?Math.min(W*.191,clamp(H*.323,98,174)):Math.min(56,W*.12);
+    const railMin=showPad?Math.min(W*.191,clamp(H*.323,98,174)):Math.min(56,W*.12);
     const u=Math.floor(Math.min(H/3,(W-2*railMin)/4));
     const rail=(W-4*u)/2;
     screen(l+rail,t+(H-3*u)/2,4*u,3*u);
@@ -94,9 +95,9 @@ function layout() {
     const top=Math.min(Math.max(tools+16,H*.078),82);
     css('top-y',t+top*.5);css('tools',tools);css('brand-x',l+Math.min(18,W*.035));
     css('tools-r',w-r-tools-8);css('tools-l',w-r-3*tools-12);
-    const room=prefs.gamepad ? clamp(H*.373,160,410) : 12;
+    const room=showPad ? clamp(H*.373,160,410) : 12;
     const u=Math.max(1,Math.floor(Math.min((W-4)/4,(H-top-room)/3)));
-    const gameY=t+top+(prefs.gamepad?0:Math.max(0,(H-top-3*u)/2));
+    const gameY=t+top+(showPad?0:Math.max(0,(H-top-3*u)/2));
     screen(l+(W-4*u)/2,gameY,u*4,u*3);
     const rest=H-top-3*u;
     const y0=t+top+3*u;
@@ -122,6 +123,7 @@ function layout() {
     css('brand-size',Math.min(brandWidth,top*2.85));
     css('slot-y',y0+rest*.895);
   }
+  pad.editor?.apply({l,t,W,H,landscape});
   pad.targets=[[JUMP,pad.jump],[ACTION,pad.run],[ITEM,pad.item],[PAUSE,pad.pause]];
   pad.clear();
 }
@@ -188,7 +190,7 @@ class Controller {
   hit(x,y,grow=0) {
     let best=Infinity,hit=0;
     for(const [mask,c] of this.targets) {
-      if(mask===PAUSE && Math.abs(x-c.x)<42 && Math.abs(y-c.y)<21) return PAUSE;
+      if(mask===PAUSE && Math.abs(x-c.x)<42*(c.scale||1) && Math.abs(y-c.y)<21*(c.scale||1))return PAUSE;
       if(mask===PAUSE) continue;
       const d=Math.hypot(x-c.x,y-c.y);
       if(d<c.r+grow && d/c.r<best){hit=mask;best=d/c.r;}

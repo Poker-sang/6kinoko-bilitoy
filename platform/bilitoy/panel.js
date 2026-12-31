@@ -236,7 +236,7 @@ handle('download',async active=>{
     const current=localBackup();
     if(!stillOpen())return;
     if(JSON.stringify(current.files)!==JSON.stringify(local.files))return '本机存档已变化，请重新确认。';
-    current.restore(backup.files);
+    current.restore(backup.files,'cloud');
     adoptHistory(backup.files,backup,current.files);
     forgetPending(backup.files);
     location.reload();

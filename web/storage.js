@@ -56,6 +56,42 @@ class SaveStore {
   mount(fs) {
     for(const [name,text] of Object.entries(this.files)) fs.writeFile('/'+name,this.decode(text));
   }
+  // Local full snapshots are independent of the provider's hash-only ancestry.
+  // One current copy plus ten distinct earlier versions, bounded per slot.
+  timeline(name){
+    if(!this.names.slice(0,3).includes(name))return [];
+    try{
+      const raw=JSON.parse(this.db.getItem(this.id+'.timeline.'+name[6])||'[]');
+      if(!Array.isArray(raw))return [];
+      return raw.slice(0,11).filter(v=>v&&Number.isSafeInteger(v.at)&&v.at>0&&
+        v.at<=8640000000000000&&this.valid(name,v.text));
+    }catch(_){return [];}
+  }
+  remember(name,text,source){
+    if(!this.names.slice(0,3).includes(name)||!this.valid(name,text))return false;
+    const previous=this.timeline(name);
+    if(previous[0]?.text===text)return true;
+    const rows=[{text,at:Date.now(),source},...previous.filter(v=>v.text!==text).slice(0,10)];
+    // Drop the oldest copy first on quota exhaustion. Never discard the
+    // immediately preceding save just to duplicate the current one.
+    while(rows.length){
+      try{
+        this.db.setItem(this.id+'.timeline.'+name[6],JSON.stringify(rows));
+        return true;
+      }catch(_){
+        if(rows.length<=2)break;
+        rows.pop();
+      }
+    }
+    return false;
+  }
+  keepBefore(files,replacements){
+    for(const name of this.names.slice(0,3)){
+      const old=files[name];
+      if(!old||!replacements[name]||old===replacements[name]||!this.valid(name,old))continue;
+      if(!this.remember(name,old,'kept'))throw Error('无法备份原存档，请检查本机存储空间。');
+    }
+  }
   commit(path,fs) {
     const name=path.replace(/^\/+/,'');
     if(!this.names.includes(name))return;
@@ -65,9 +101,15 @@ class SaveStore {
       let all;
       try {all=JSON.parse(this.db.getItem(this.id)||'{}');}catch(_){}
       if(!all || typeof all!=='object' || Array.isArray(all))all={...this.files};
+      const old=all[name];
       all[name]=encoded;
       this.db.setItem(this.id,JSON.stringify(all));
       this.persistent=true;
+      // A normal game save takes priority if storage is almost full.
+      if(name!=='keyconfig.dat'&&old!==encoded){
+        if(old)this.remember(name,old,'kept');
+        this.remember(name,encoded,'game');
+      }
     }catch(_) {this.persistent=false;}
     this.onChange?.(name,this.persistent);
   }
@@ -172,20 +214,30 @@ class SaveStore {
     if(latest.damaged)throw Error('本机存档读取异常，请先备份并检查存档。');
     return latest.files;
   }
-  importSlot(name,before,after){
+  rawSlots(){
+    if(!this.persistent)throw Error('此浏览器无法保存，请先检查存储空间。');
+    const files=JSON.parse(this.db.getItem(this.id)||'{}');
+    if(!files||typeof files!=='object'||Array.isArray(files))throw Error('本机存档记录无法读取。');
+    return files;
+  }
+  importSlot(name,before,after,source='dat'){
     // Re-read after the confirmation, retaining other tabs' slots and bindings.
-    const files=this.snapshot();
+    // A verified historical copy may repair a truncated current slot. Keep
+    // the untouched slots verbatim, including any that cannot be mounted.
+    const files=source==='rewind'?this.rawSlots():this.snapshot();
     if(files[name]!==before)throw Error('槽位 '+name[6]+' 已有变化，请重新选择文件并核对。');
+    this.keepBefore(files,{[name]:after});
     const previous=this.db.getItem(this.id);
     this.db.setItem(this.id,JSON.stringify({...files,[name]:after}));
     try{
-      SaveStore.sync?.imported(name,before,after);
+      SaveStore.sync?.imported(name,this.valid(name,before)?before:undefined,after);
     }catch(error){
       // Do not reload with a replacement that could not be queued.
       if(previous===null)this.db.removeItem(this.id);
       else this.db.setItem(this.id,previous);
       throw error;
     }
+    this.remember(name,after,source);
   }
   async parse(file) {
     if(!file || file.size>730000)throw Error('请选择本游戏导出的存档文件。');
@@ -198,8 +250,16 @@ class SaveStore {
     }
     return data.files;
   }
-  restore(files) {
+  restore(files,source='json',expected=this.files) {
     if(!this.persistent)throw Error('此浏览器禁止保存，无法导入。');
-    this.db.setItem(this.id,JSON.stringify({...this.files,...files}));
+    const current=this.rawSlots();
+    for(const name of Object.keys(files)){
+      if(current[name]!==expected[name])throw Error('本机存档已有变化，请重新核对。');
+    }
+    this.keepBefore(current,files);
+    this.db.setItem(this.id,JSON.stringify({...current,...files}));
+    for(const name of this.names.slice(0,3)){
+      if(files[name]&&files[name]!==current[name])this.remember(name,files[name],source);
+    }
   }
 }

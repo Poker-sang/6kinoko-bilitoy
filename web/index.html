@@ -16,12 +16,17 @@
 <script defer src="./controls.js"></script>
 <script defer src="./background.js"></script>
 <script defer src="./credits.js"></script>
+<script defer src="./extras.js"></script>
+<script defer src="./layout.js"></script>
 <script defer src="./app.js"></script>
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6C8 3 4 4 2 5v14c3-1.6 7-1.6 10 1 3-2.6 7-2.6 10-1V5c-2-1-6-2-10 1Zm0 0v14"/></symbol>
+  <symbol id="i-layout" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="4"/><path d="M5 12h6m-3-3v6"/><circle cx="15" cy="14" r="1.1"/><circle cx="18" cy="10" r="1.1"/></symbol>
+  <symbol id="i-time" viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 2 8M3 5v5h5m4-3v5l4 2"/></symbol>
   <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h3m4 0h9M4 17h9m4 0h3"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></symbol>
   <symbol id="i-sound" viewBox="0 0 24 24"><path d="m3 9 4 0 5-4v14l-5-4H3Zm12.5-.5a5 5 0 0 1 0 7m3-10a9 9 0 0 1 0 13"/></symbol>
   <symbol id="i-silent" viewBox="0 0 24 24"><path d="m3 9 4 0 5-4v14l-5-4H3Zm13 1 5 5m0-5-5 5"/></symbol>
@@ -87,12 +92,18 @@
     <section id="prefs" role="dialog" aria-modal="true" aria-labelledby="pref-title" hidden>
       <header><h2 id="pref-title"><img src="./cap.svg" alt="">操作与设置</h2><button class="icon" id="close" aria-label="继续游戏"><svg><use href="#i-close"/></svg></button></header>
       <div id="scroll">
+        <nav class="quick-tools" aria-label="游戏工具">
+          <button id="show-guide" aria-haspopup="dialog"><svg><use href="#i-book"/></svg>操作图解</button>
+          <button id="edit-pad" aria-haspopup="dialog"><svg><use href="#i-layout"/></svg>按键布局</button>
+          <button id="show-time" aria-haspopup="dialog"><svg><use href="#i-time"/></svg>存档时光机</button>
+        </nav>
+        <details class="shortcuts"><summary>键盘快捷键</summary>
         <section class="guide">
           <div><kbd>方向</kbd>移动与选关</div><div><kbd>Z</kbd>跳跃或确认</div>
           <div><kbd>X</kbd>跑、攻击、搬运</div><div><kbd>C</kbd>使用道具</div>
           <div><kbd>A</kbd>游戏内暂停</div><div><kbd>Esc</kbd>打开或关闭设置</div>
           <p>选好存档，出门向右走。在红气球处按跳跃进入第一关。</p>
-        </section>
+        </section></details>
         <div class="row"><label for="menuLanguage">菜单与帮助</label><select id="menuLanguage"><option value="zh">简体中文</option><option value="hant">繁體中文</option><option value="ja">日本語</option></select></div>
         <div class="row"><label for="padStyle">方向控制</label><select id="padStyle"><option value="stick">摇杆</option><option value="cross">十字键</option></select></div>
         <div class="row"><label for="padSize">按键大小</label><input type="range" id="padSize" min="80" max="120" step="5"><output id="scaleValue"></output></div>
@@ -112,6 +123,106 @@
         <p id="note" role="status"></p>
       </div>
       <footer><button id="show-credits" aria-haspopup="dialog"><svg><use href="#i-star"/></svg>制作与致谢</button><button id="resume" class="primary"><svg><use href="#i-play"/></svg>继续游戏</button></footer>
+    </section>
+    <section id="layout-editor" role="dialog" aria-modal="true" aria-label="调整按键布局" hidden>
+      <div id="layout-ring" aria-hidden="true"></div>
+      <div id="layout-tools">
+        <div class="layout-top">
+          <b id="layout-mode">竖屏</b>
+          <select aria-label="调整按键" id="layout-control">
+            <option value="stick">方向</option><option value="jump">跳跃</option>
+            <option value="run">动作</option><option value="item">道具</option><option value="pause">暂停</option>
+          </select>
+          <button id="move-tools" aria-expanded="true" aria-label="收起面板" title="收起面板"><svg viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/></svg></button>
+        </div>
+        <label>大小<input id="layout-size" type="range" min="65" max="155" step="5"><output id="size-label"></output></label>
+        <label>透明度<input id="layout-fade" type="range" min="0" max="75" step="5"><output id="fade-label"></output></label>
+        <p id="layout-tip" role="status">拖动按键调整位置，横竖屏独立保存</p>
+        <div class="actions"><button id="layout-reset">重置</button><button id="layout-cancel">取消</button><button id="layout-save" class="primary">保存</button></div>
+      </div>
+    </section>
+    <section id="handbook" class="sheet" role="dialog" aria-modal="true" aria-labelledby="guide-title" hidden>
+      <header>
+        <button class="back"><svg><use href="#i-back"/></svg>设置</button>
+        <h2 id="guide-title">操作图解</h2>
+        <button class="resume"><svg><use href="#i-play"/></svg>继续</button>
+      </header>
+      <div id="guide-pages" class="sheet-scroll">
+        <article>
+          <div class="thumb-map" role="img" aria-label="左手控制方向，右手从黄色动作键滑向红色跳跃键">
+            <svg viewBox="0 0 320 108" aria-hidden="true">
+              <circle cx="58" cy="54" r="43" fill="#112822" stroke="#70927b" stroke-width="2"/>
+              <circle cx="58" cy="54" r="22" fill="#4c705e" stroke="#172822" stroke-width="5"/>
+              <circle cx="58" cy="54" r="14" fill="#365646" stroke="#86a889"/>
+              <path d="M51 22l7-8 7 8M51 86l7 8 7-8M26 47l-8 7 8 7M90 47l8 7-8 7" fill="#ffcf75"/>
+              <g fill="none" stroke-width="2.5" stroke="#ffda8e" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M118 36v30l-5-6m5 6 5-6"/>
+                <path d="M209 65q8 20 35 15" stroke-dasharray="2 6" stroke-width="3"/>
+                <path d="M239 75l6 5-4 7"/>
+              </g>
+              <g stroke="#0a201e" stroke-width="4">
+                <circle cx="190" cy="39" r="28" fill="#ffbf59"/><circle cx="277" cy="71" r="30" fill="#f26d50"/>
+                <circle cx="252" cy="22" r="19" fill="#92d7a7"/>
+              </g>
+              <g fill="#412e18" font-size="14" font-weight="800" text-anchor="middle">
+                <text x="190" y="44" id="guide-action">动作</text><text x="277" y="76" fill="#fff5d1">跳跃</text>
+                <text x="252" y="26" font-size="11" fill="#18392d">道具</text>
+              </g>
+            </svg>
+          </div>
+          <dl class="moves">
+            <div><dt>方向</dt><dd id="guide-down"></dd></div>
+            <div><dt>常跑</dt><dd id="guide-run"></dd></div>
+            <div><dt>动作</dt><dd>点黄键攻击，按住搬运，松手放下。<span id="guide-slide"></span></dd></div>
+            <div><dt>跳跃</dt><dd>红键跳跃或确认，绿键用道具。</dd></div>
+          </dl>
+        </article>
+        <article>
+          <svg class="route-map" preserveAspectRatio="xMidYMid slice" viewBox="0 0 320 108" role="img" aria-label="出门向右，在红气球处进关。过关后从气球向下走到香霖堂。">
+            <defs>
+              <linearGradient id="meadow" x2="0" y2="1"><stop stop-color="#78cabc"/><stop offset=".58" stop-color="#d4e9b5"/><stop offset=".6" stop-color="#bad873"/><stop offset="1" stop-color="#6ab478"/></linearGradient>
+              <g id="tree"><path fill="#98633a" d="M-3 -18h6V0h-6z"/><path fill="#39785a" d="M-13 -9l8-14h-5L0 -40l10 17H5l8 14z"/><path fill="#5b9960" d="M-8 -13l7-13h-4l5-10v23z"/></g>
+            </defs>
+            <path fill="url(#meadow)" d="M0 0h320v108H0z"/>
+            <path fill="#fbffe2" d="M4 19q0-6 10-6 2-10 15-5 6 1 6 6 11-1 11 5zm180-3q-2-5 8-5 4-12 18-4 5-2 9 4 8-1 8 5z"/>
+            <path fill="#73b290" d="M0 60Q44-4 88 43Q106 6 154 48Q176 27 202 49Q279-21 320 38V65H0z"/>
+            <path fill="#438965" d="M0 57Q48 27 107 61Q148 51 176 60Q210 36 236 48Q303 26 320 60V68H0z"/>
+            <path fill="none" stroke="#ffe5a2" stroke-linejoin="round" stroke-width="12" d="M25 56H140V90H239"/>
+            <use href="#tree" x="7" y="74"/><use href="#tree" x="45" y="95"/><use href="#tree" x="76" y="87"/><use href="#tree" x="306" y="74"/>
+            <g stroke="#614932" stroke-width="2" stroke-linejoin="round">
+              <path fill="#ffe3ae" d="M19 31h37v25H19z"/><path fill="#b3553e" d="M13 34l24-18 24 18z"/><path fill="#785739" d="M33 41h10v15H33z"/>
+              <path fill="#ffdf9b" d="M232 57h48v32h-48z"/><path fill="#605073" d="M220 61l13-16h46l13 16z"/><path fill="#955844" d="M249 69h14v20h-14z"/>
+            </g>
+            <path fill="none" stroke="#593d30" stroke-width="2.5" d="M140 56q-4-5 0-16"/>
+            <path fill="#f34f46" stroke="#983936" stroke-width="2" d="M140 40C120 33 124 9 140 9S160 33 140 40l3 4h-6z"/>
+            <path fill="none" stroke="#fff5d6" stroke-width="3" stroke-linecap="round" d="M133 22q0-4 4-6"/>
+            <g fill="none" stroke="#894e28" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M80 56h24l-6-5m6 5-6 5M140 64v13l-5-5m5 5 5-5M177 90h24l-6-5m6 5-6 5"/>
+            </g>
+            <g font-weight="800" font-size="12" text-anchor="middle" fill="#fff9d8">
+              <rect x="152" y="21" width="50" height="20" rx="6" fill="#8d3c2e"/><text x="177" y="35">第一关</text>
+              <rect x="232" y="23" width="48" height="20" rx="6" fill="#4b385f"/><text x="256" y="37">香霖堂</text>
+            </g>
+          </svg>
+          <dl class="moves route-steps">
+            <div><dt>进关</dt><dd>出门向右走，在红气球处按跳跃进入第一关。</dd></div>
+            <div><dt>存档</dt><dd>过关后在地图上向下进香霖堂。攒够 <b>50 颗星</b>，跳起顶紫色 <b class="save-block">SAVE</b> 方块。</dd></div>
+            <div><dt>退出</dt><dd>看到「已保存」再退出。过关不会自动存档。</dd></div>
+          </dl>
+        </article>
+      </div>
+    </section>
+    <section id="rewind" class="sheet" role="dialog" aria-modal="true" aria-labelledby="rewind-title" hidden>
+      <header>
+        <button class="back"><svg><use href="#i-back"/></svg>设置</button>
+        <h2 id="rewind-title">存档时光机</h2>
+        <button class="resume"><svg><use href="#i-play"/></svg>继续</button>
+      </header>
+      <div class="time-slots actions" role="group" aria-label="选择槽位">
+        <button data-rewind="A">槽位 A</button><button data-rewind="B">槽位 B</button><button data-rewind="C">槽位 C</button>
+      </div>
+      <div id="versions" class="sheet-scroll" aria-live="polite"></div>
+      <p class="sheet-foot">每槽最多保留 10 份旧档。清除网站数据会删掉旧档。</p>
     </section>
     <section id="credits" role="dialog" aria-modal="true" aria-labelledby="credits-title" hidden>
       <header>

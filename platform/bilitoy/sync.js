@@ -145,7 +145,7 @@ async function choose(local,remote,keys,atBoot){
 
 function restore(local,files,host){
   assertLocal(local.files);
-  local.restore(files);
+  local.restore(files,'cloud');
   if(host)host.files={...files};
 }
 async function reconcile(local,remote,host,review){

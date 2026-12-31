@@ -14,6 +14,12 @@ emcmake cmake -G Ninja -S . -B "build-runs/$Channel" @flags
 if($LASTEXITCODE) {throw 'CMake configuration failed'}
 cmake --build "build-runs/$Channel" --parallel $Jobs
 if($LASTEXITCODE) {throw 'Build failed'}
+# CMake's POST_BUILD copy only runs on a relink. Keep script-only and style
+# changes in an incremental build in sync with a clean checkout as well.
+$runtime=Join-Path $PWD "runtime-builds/$Channel"
+foreach($source in (Get-ChildItem -LiteralPath 'web' -File)){
+    Copy-Item -LiteralPath $source.FullName -Destination (Join-Path $runtime $source.Name)
+}
 $params=@($Channel)
 if($Offline){$params+='--offline'}
 python -B tools/package.py @params
