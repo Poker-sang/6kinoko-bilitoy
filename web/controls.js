@@ -149,8 +149,15 @@ function gamepads() {
     return noPads;
   }
 }
+// Android may expose a working pad without a mapping label.
+function usablePad(c) {
+  return c?.connected && (c.mapping==='standard' ||
+    (c.mapping==='' && c.buttons.length>=4 &&
+      (c.axes.length>=2 || c.buttons.length>=16)));
+}
+const hatDirections=[UP,UP|RIGHT,RIGHT,RIGHT|DOWN,DOWN,DOWN|LEFT,LEFT,LEFT|UP];
 function gamepadMotor(c) {
-  if(!c?.connected || c.mapping!=='standard')return null;
+  if(!usablePad(c))return null;
   try {
     const m=c.vibrationActuator||c.hapticActuators?.[0];
     if(m?.playEffect && (!m.effects?.length||m.effects.includes('dual-rumble')))return m;
@@ -348,17 +355,35 @@ class Controller {
     let mask=0;
     const devices=gamepads();
     for(const c of devices) {
-      if(!c?.connected || c.mapping!=='standard')continue;
+      if(!usablePad(c))continue;
+      const raw=c.mapping==='',n=c.buttons.length,a=c.axes;
+      const linux=raw && n===11 && a.length===8;
+      const sony=raw && n>=12 && n<=14 && a.length===10 &&
+        /054c|dualshock|dualsense/i.test(c.id);
+      const digital=!raw || n>=16;
       const btn=i=>c.buttons[i]?.pressed;
       let current=0;
-      if(c.axes[0]<-.45||btn(14))current|=LEFT;
-      if(c.axes[0]>.45||btn(15))current|=RIGHT;
-      if(c.axes[1]<-.5||btn(12))current|=UP;
-      if(c.axes[1]>.5||btn(13))current|=DOWN;
-      if(btn(0))current|=JUMP;
-      if(btn(1)||btn(2)||btn(5))current|=ACTION;
+      if(c.axes[0]<-.45||(digital && btn(14)))current|=LEFT;
+      if(c.axes[0]>.45||(digital && btn(15)))current|=RIGHT;
+      if(c.axes[1]<-.5||(digital && btn(12)))current|=UP;
+      if(c.axes[1]>.5||(digital && btn(13)))current|=DOWN;
+      // DirectInput POV hats encode eight positions. Ignore centered
+      // values (zero or outside [-1,1]) and intermediate analog values.
+      if(raw && a.length===10) {
+        const step=(a[9]+1)*3.5;
+        if(step>=0 && step<=7 && Math.abs(step-Math.round(step))<.04)
+          current|=hatDirections[Math.round(step)];
+      }
+      if(linux) {
+        if(a[6]===-1)current|=LEFT;
+        if(a[6]===1)current|=RIGHT;
+        if(a[7]===-1)current|=UP;
+        if(a[7]===1)current|=DOWN;
+      }
+      if(btn(sony?1:0))current|=JUMP;
+      if(btn(sony?0:1)||btn(2)||btn(5))current|=ACTION;
       if(btn(3))current|=ITEM;
-      if(btn(9))current|=PAUSE;
+      if(btn(linux || (raw && n===8)?7:9))current|=PAUSE;
       mask|=current;
       if(prefs.rumble) {
         const prev=this.contacts.get(c.index);
