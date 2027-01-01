@@ -39,6 +39,7 @@ function layout() {
   const size=prefs.padSize/100;
   const showPad=prefs.gamepad||!!pad.editor?.editing;
   shell.classList.toggle('landscape',landscape);
+  shell.classList.toggle('rotated',pad.rotated);
   shell.classList.toggle('portrait',!landscape);
   shell.classList.toggle('tiny',W<355);
   shell.classList.toggle('sharp',prefs.crisp);
@@ -432,3 +433,85 @@ class Controller {
   }
 }
 const pad=new Controller();
+
+// The page stays portrait when the player rotates the game. Some WebViews
+// cannot pan a transformed scrollport on the physical X axis. Keep native
+// scrolling everywhere else, including when the OS itself turns landscape.
+function installPanelScroll(layer) {
+  let drag,frame;
+  const areas='#scroll,.welcome-body,.sheet-scroll,#credit-scroll,#license-view,#layout-tools,#msg-body,#message,.hold-card';
+  function stop(){
+    drag=null;
+    cancelAnimationFrame(frame);
+  }
+  // Native range gestures may also lock to the unrotated screen axis.
+  function slide(range,clientY){
+    const rect=range.getBoundingClientRect(),before=range.value;
+    const pos=clamp((clientY-rect.top)/rect.height,0,1);
+    range.valueAsNumber=Number(range.min)+pos*(range.max-range.min);
+    if(range.value!==before)range.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  layer.addEventListener('touchstart',e=>{
+    stop();
+    if(!pad.rotated||e.touches.length!==1)return;
+    const range=e.target.closest('input[type=range]:enabled');
+    let box=e.target.closest(areas);
+    while(box&&box.scrollHeight<=box.clientHeight)box=box.parentElement?.closest(areas);
+    if(!box&&!range)return;
+    if(range&&e.cancelable)e.preventDefault();
+    const {x,y}=pad.local(e.touches[0]);
+    drag={box,range,x,y,time:e.timeStamp,speed:0,axis:null};
+  },{passive:false});
+  layer.addEventListener('touchmove',e=>{
+    if(!drag)return;
+    if(!pad.rotated||e.touches.length!==1){stop();return;}
+    const {x,y}=pad.local(e.touches[0]);
+    const dy=drag.y-y;
+    if(!drag.axis){
+      const dx=Math.abs(x-drag.x);
+      if(Math.max(dx,Math.abs(dy))<6)return;
+      drag.axis=dx>Math.abs(dy)?'x':'y';
+    }
+    if(e.cancelable)e.preventDefault();
+    if(drag.axis==='x'){
+      if(drag.range)slide(drag.range,x);
+      return;
+    }
+    if(!drag.box)return;
+    const dt=Math.max(8,e.timeStamp-drag.time);
+    drag.speed=clamp(dy/dt,-2.5,2.5);
+    drag.time=e.timeStamp;
+    drag.y=y;
+    drag.box.scrollTop+=dy;
+  },{passive:false});
+  layer.addEventListener('touchend',e=>{
+    const last=drag;
+    drag=null;
+    if(!last)return;
+    if(last.range&&last.axis!=='y'){
+      slide(last.range,e.changedTouches[0].clientY);
+      return;
+    }
+    if(last.axis!=='y'||!last.box)return;
+    // A swipe beginning on a tool, disclosure or switch must not tap it.
+    if(e.cancelable)e.preventDefault();
+    if(e.timeStamp-last.time>80||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+    const {box}=last;
+    let speed=last.speed,time=performance.now(),top=box.scrollTop;
+    function coast(now){
+      if(!pad.rotated||!box.clientHeight||Math.abs(speed)<.04)return;
+      const dt=clamp(now-time,0,40);
+      time=now;
+      top+=speed*dt;
+      box.scrollTop=top;
+      speed*=Math.exp(-dt/155);
+      if(top>0&&top<box.scrollHeight-box.clientHeight)frame=requestAnimationFrame(coast);
+    }
+    frame=requestAnimationFrame(coast);
+  },{passive:false});
+  layer.addEventListener('touchcancel',stop,{passive:true});
+  window.addEventListener('resize',stop);
+  window.addEventListener('blur',stop);
+}
+installPanelScroll(byId('layer'));
+installPanelScroll(byId('intermission'));

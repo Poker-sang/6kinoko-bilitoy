@@ -148,7 +148,7 @@ header img{width:1.6em;height:1.6em;margin-right:.42em;border-radius:18%}
 #prefs header{display:flex;align-items:center;justify-content:space-between;padding:8px 10px 7px 20px;border-bottom:1px solid #92ab8129}
 #prefs h2,#message h2{font-size:18px;display:flex;align-items:center;gap:3px;margin:0}
 #prefs footer{padding:12px 20px 15px;border-top:1px solid #92ab8129}
-#scroll{padding:14px 20px 6px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;
+#scroll{min-height:0;padding:14px 20px 6px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;
   scrollbar-width:thin;scrollbar-color:#658775 #173831;touch-action:pan-y;-webkit-overflow-scrolling:touch}
 .guide{display:grid;grid-template-columns:1fr 1fr;gap:10px 6px;margin-bottom:6px;font-size:13px}
 .guide div{display:flex;align-items:center;gap:7px}
@@ -394,6 +394,15 @@ select,.actions button{background:#365b4b;border:1px solid #7f9c7366;border-radi
 .quick-tools button:first-child svg{color:#a3dbb3}
 .quick-tools button:last-child svg{color:#ffb29a}
 .shortcuts summary{font-size:13px;padding:12px 2px;cursor:pointer;color:#cddfbe;touch-action:pan-y}
+/* A swipe can start on a tool button. Keep native panning unless the
+   whole game is rotated by CSS, in which case controls.js maps the axes. */
+#scroll button,.hold-card button,#layout-tools button,#message button{touch-action:pan-y}
+#shell.rotated :is(#scroll,.welcome-body,.sheet-scroll,#credit-scroll,#license-view,#layout-tools,#msg-body,#message,.hold-card){touch-action:none}
+@container modal (max-height:360px){
+  #prefs header{padding-block:3px}
+  #prefs footer{padding-block:5px}
+  #scroll{padding-block:8px 6px}
+}
 .sheet{width:min(744px,94%);max-height:96%;min-height:0;display:flex;flex-direction:column;
   border-radius:20px;background:#193932;color:#fff1cd;overflow:hidden;font-size:14px;
   box-shadow:0 16px 45px #020d0a88;border:1px solid #789d82a3}
