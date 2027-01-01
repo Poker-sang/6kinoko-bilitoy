@@ -2,7 +2,7 @@
 // save points. Auto-replace only proven ancestors or an explicitly approved DAT.
 const syncKey='6kinoko.toy.sync.v1',queueKey=syncKey+'.pending';
 const slots=['marisaA.dat','marisaB.dat','marisaC.dat'];
-let enabled=true,syncing=false,reschedule=false,conflict=false,denied=false;
+let enabled=false,syncing=false,reschedule=false,conflict=false,denied=false;
 let timer,prior={},notify=()=>{},pauseForReview,retryCount=0;
 const changes={};
 try {enabled=localStorage.getItem(syncKey)!=='off';}catch(_){enabled=false;}
@@ -309,8 +309,9 @@ SaveStore.sync={
     }catch(e){failure(e);}
     finally{
       prior={...store.files};
-      if(store.persistent&&enabled)
-        document.getElementById('welcome-backup').textContent='存档后自动同步到 B 站。离线时请留好本机备份。';
+      if(store.persistent)document.getElementById('welcome-backup').textContent=enabled
+        ?'存档后自动同步到 B 站。离线时请留好本机备份。'
+        :'看到「已保存」再退出。可在设置的「B 站服务」里开启云存档。';
     }
   },
   get autoSync(){return enabled;},

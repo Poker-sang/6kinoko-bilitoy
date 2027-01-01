@@ -1,5 +1,14 @@
 const run=require('./harness.cjs');
-const doc='<!DOCTYPE html><meta charset="utf-8"><link rel="icon" href="data:,"><style>*{margin:0}</style><canvas id="screen" width="640" height="480"></canvas><script src="./kinoko.js"></script><script src="./sound.js"></script>';
+// Test either loose development files or the fingerprinted development ZIP.
+const path=require('node:path'),fs=require('node:fs');
+const files=fs.readdirSync(path.resolve(__dirname,'../runtime-builds',process.env.K6_BUILD||'dev'));
+function script(name){
+  const file=files.find(f=>f===name+'.js') ||
+    files.find(f=>f.startsWith(name+'.')&&/\.[a-f0-9]{16,32}\.js$/.test(f));
+  if(!file)throw Error('Missing script '+name);
+  return '<script src="./'+file+'"></script>';
+}
+const doc='<!DOCTYPE html><meta charset="utf-8"><link rel="icon" href="data:,"><style>*{margin:0}</style><canvas id="screen" width="640" height="480"></canvas>'+script('kinoko')+script('sound');
 module.exports=async function lab(test){
   await run(async({open,out,path,fs,browser,errors})=>{
     const page=await open({viewport:{width:640,height:480}});
@@ -49,6 +58,7 @@ module.exports=async function lab(test){
       finally {if(fixed)performance.now=now;}
     },{fixed:!!process.env.K6_FIXED_SEED,batch:!!process.env.K6_BATCH});
     if(result)throw Error('Cannot boot');
+    await page.evaluate(()=>mod.startMusicDownloads?.());
     const step=async(n,m=0)=>page.evaluate(([n,m])=>steps(n,m),[n,m]);
     const route=async seq=>{
       for(const p of seq.split(/\s+/))await step(...p.split(':').map(Number));

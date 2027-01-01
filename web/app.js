@@ -414,6 +414,27 @@ async function boot() {
   if(typeof Kinoko!=='function')throw Error('无法加载 kinoko.js，请检查部署包。');
   mod=await Kinoko({
     canvas:byId('screen'),sound:audio,
+    onTransfer(loaded,total,retrying) {
+      const pct=Math.floor(100*loaded/total);
+      const width=pct+'%';
+      if(progress.style.width!==width)progress.style.width=width;
+      const text=pct===100?'正在启动':(retrying?'正在重试 ':'正在加载 ')+width;
+      if(label.textContent!==text)label.textContent=text;
+    },
+    waitForNetwork(done,total){
+      return new Promise(resolve=>{
+        const retry=()=>{
+          removeEventListener('online',retry);
+          byId('accept').onclick=null;
+          dismiss();
+          resolve();
+        };
+        const status=done?'已保留 '+done+' / '+total+' 个文件。':'请检查网络连接。';
+        message('下载中断',status+'\n请保持页面打开，联网后自动继续。','继续下载',retry);
+        addEventListener('online',retry);
+      });
+    },
+    onMusicWait(){if(!prefs.muted)toast('音乐下载暂时中断，游戏可继续',3200);},
     setStatus(text) {
       const match=/\((\d+)\/(\d+)\)/.exec(text);
       if(match) {
@@ -440,6 +461,7 @@ async function boot() {
   }
   ready=true;
   byId('boot').hidden=true;
+  mod.startMusicDownloads?.();
   // Pause before scheduling the first frame. A failed boot or visiting the
   // credits must never mark the introductory message as acknowledged.
   if(layer.hidden&&!hasAcknowledged()){

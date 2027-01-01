@@ -22,6 +22,11 @@ extern "C" void kinoko_trace_i32(const char*, int32_t);
 namespace {
 using namespace kinoko::script;
 
+// ClearActor and ReleaseMap can run inside the outgoing script callback.
+// Never trace the VM from those bindings. Multiple clears in one frame
+// share a single collection on the browser's game thread.
+bool collection_pending = false;
+
 // Each by-value argument already owns one reference. Declare the environment
 // guard first so the closure is released before its environment.
 class ConsumedObject final {
@@ -48,7 +53,20 @@ extern "C" int32_t kinoko_script_load_animation(const char* path) {
     if(trace<=32) kinoko_trace_i32("actor:load-animation-result",result);
     return result; // 4696ED returns the PAT result; old reconstruction returned zero.
 }
-extern "C" void* kinoko_script_clear_actors() { return kinoko_actor_manager_reset(kinoko_game_objects()->actors); }
+extern "C" void* kinoko_script_clear_actors() {
+    auto* result = kinoko_actor_manager_reset(kinoko_game_objects()->actors);
+    collection_pending = true;
+    return result;
+}
+extern "C" int32_t kinoko_script_collect_after_reset() {
+    if (!collection_pending) return 0;
+    auto* vm = kinoko_primary_vm;
+    if (!vm || sq_getvmstate(vm) != SQ_VMSTATE_IDLE) return 0;
+    // Clear before finalizers run so a nested reset stays pending.
+    collection_pending = false;
+    sq_collectgarbage(vm);
+    return 1;
+}
 extern "C" int32_t kinoko_script_move_actors(float dx,float dy) {
     const auto& objects=*kinoko_game_objects();
     kinoko_actor_move_with_camera(objects.actors,objects.camera,dx,dy); return 0;
@@ -90,7 +108,11 @@ extern "C" int32_t kinoko_script_load_map(const char* path) {
     if(trace_count<32) { kinoko_trace_i32("469840:LoadMap-result",result); ++trace_count; }
     return static_cast<uint8_t>(result)!=0; // 469856 tests AL, not the complete word.
 }
-extern "C" int32_t kinoko_script_release_map() { return kinoko_game_release_map_state(); }
+extern "C" int32_t kinoko_script_release_map() {
+    const auto result = kinoko_game_release_map_state();
+    collection_pending = true;
+    return result;
+}
 extern "C" int32_t kinoko_script_clear_render_layers() {
     return static_cast<int32_t>(reinterpret_cast<uintptr_t>(kinoko_clear_render_queue()));
 }

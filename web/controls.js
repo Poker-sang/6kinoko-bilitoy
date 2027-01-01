@@ -197,6 +197,14 @@ class Controller {
     }
     return hit;
   }
+  betweenButtons(x,y) {
+    // A wide landscape layout can leave a gap even between the padded
+    // release zones. Limit the bridge to the span of the two key centres.
+    const a=this.run,b=this.jump,dx=b.x-a.x,dy=b.y-a.y;
+    const px=x-a.x,py=y-a.y;
+    const t=(px*dx+py*dy)/(dx*dx+dy*dy);
+    return t>0 && t<1 && Math.hypot(px-t*dx,py-t*dy)<=Math.min(a.r,b.r)+12;
+  }
   direction(p,x,y) {
     const radius=this.anchor.r;
     const dx=x-p.ox,dy=y-p.oy,dist=Math.hypot(dx,dy);
@@ -257,11 +265,17 @@ class Controller {
       }
       else if(p.start===JUMP || p.start===ACTION) {
         const m=this.hit(x,y,12);
+        // Continue an existing yellow-key hold only. After a deliberate
+        // slide out, returning via Jump must not press the action key again.
+        const carry=p.start===ACTION && prefs.slide && (before&ACTION);
         if(m===JUMP || m===ACTION) {
-          // A thumb sliding from the yellow key can carry through a jump.
-          p.mask=m | (p.start===ACTION && prefs.slide ? ACTION : 0);
+          p.mask=m | (carry ? ACTION : 0);
         } else if(Math.hypot(x-this.jump.x,y-this.jump.y)>this.jump.r+22 &&
-                  Math.hypot(x-this.run.x,y-this.run.y)>this.run.r+22) p.mask=0;
+                  Math.hypot(x-this.run.x,y-this.run.y)>this.run.r+22) {
+          // In edited layouts another key may lie on this path. It keeps
+          // its own touch target, but cannot take over an existing slide.
+          p.mask=carry && this.betweenButtons(x,y) ? ACTION : 0;
+        }
       } else if(p.start===ITEM || p.start===PAUSE) p.mask=this.hit(x,y,18)===p.start?p.start:0;
     } else {
       this.points.delete(id);

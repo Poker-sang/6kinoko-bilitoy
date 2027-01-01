@@ -9,6 +9,9 @@
 #include "kinoko/runtime_clock.h"
 #include <atomic>
 #include <SDL3/SDL.h>
+#ifdef K6_DEBUG
+#include <emscripten/emscripten.h>
+#endif
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -21,6 +24,8 @@
 
 // The original codec uses memory callbacks, not host FILE* or new search paths.
 #include "kinoko/vorbis_decoder.hpp"
+
+extern "C" int kinoko_web_music_ready(const char* path);
 
 using float32_t = float;
 using float80_t = long double;
@@ -77,9 +82,7 @@ struct BgmTrack {
     uint32_t loop_end_frame = 0;
     uint32_t source_frame = 0;
     uint32_t write_offset = 0;
-    uint32_t write_window_start = 0;
     uint32_t play_offset = 0;
-    uint32_t buffered_bytes = 0;
     uint32_t start_time = 0;
     bool start_pending = false; // A wrapped deadline of zero is still scheduled.
     int source_ended = 0;
@@ -227,7 +230,6 @@ static void kinoko_bgm_service_all_locked(void);
 static void kinoko_bgm_archive_current_track(void);
 static void kinoko_bgm_stop(int reset_position);
 static bool kinoko_audio_manager_list_init(QueueRecord& queue);
-static void kinoko_audio_list_push(HandleQueue* list, std::uint32_t value);
 static bool kinoko_audio_list_pop(HandleQueue* list, std::uint32_t* value);
 static const char* kinoko_audio_buffer_path(const BufferRecord* buffer) noexcept;
 static void kinoko_audio_buffer_initialize(BufferRecord* buffer) noexcept;
@@ -880,6 +882,23 @@ static void kinoko_bgm_begin_fade(uint32_t duration, float target)
 
 }
 
+// A fade can be issued while a song is still in transit. Account for the
+// elapsed game ticks before its first sample to avoid a burst of full volume.
+static void advance_pending_fade(BufferRecord& buffer, uint32_t now) {
+    if (!buffer.fade_pending || !audio_tick_after(now, buffer.fade_started)) return;
+    const uint32_t elapsed = now - buffer.fade_started;
+    if (elapsed >= buffer.fade_duration) {
+        buffer.volume = buffer.fade_to;
+        buffer.fade_pending = 0;
+    } else {
+        const float ratio = static_cast<float>(elapsed) / buffer.fade_duration;
+        buffer.volume = buffer.fade_from + (buffer.fade_to - buffer.fade_from) * ratio;
+        buffer.fade_duration -= elapsed;
+        buffer.fade_from = buffer.volume;
+        buffer.fade_started = now;
+    }
+}
+
 static void kinoko_bgm_begin_fade_for_handle(uint32_t handle,
                                              uint32_t duration,
                                              uint32_t start_delay,
@@ -887,8 +906,28 @@ static void kinoko_bgm_begin_fade_for_handle(uint32_t handle,
 {
     CriticalLock lock(&audio_workers.lock);
     kinoko_bgm_update_fade_locked();
-    kinoko_bgm_begin_fade_locked(kinoko_bgm_find_track(handle), duration,
-                                 target, start_delay, retire_after_fade);
+    if (auto* track = kinoko_bgm_find_track(handle)) {
+        kinoko_bgm_begin_fade_locked(track, duration, target, start_delay, retire_after_fade);
+    } else if (auto* request = kinoko_audio_handle_lookup(&g_kinoko_audio_manager_state.handles, handle)) {
+        // A later PlayBgm supersedes an unstarted request. A slow download
+        // must never resurrect it or hold up the replacement music.
+        if (retire_after_fade) {
+            retire_playback_request(handle);
+            kinoko_web_music_ready(nullptr);
+        } else if (!request->ready) {
+            const auto now = kinoko_clock_milliseconds();
+            advance_pending_fade(*request, now);
+            if (!duration) request->volume = target;
+            else {
+                request->fade_pending = 1;
+                request->fade_started = audio_tick_after(request->start_time, now)
+                    ? request->start_time : now;
+                request->fade_from = request->volume;
+                request->fade_to = target;
+                request->fade_duration = duration;
+            }
+        }
+    }
 
 }
 
@@ -1018,9 +1057,7 @@ static int kinoko_bgm_prepare_track_default_math(uint32_t handle, const char *pa
     kinoko_trace_i32("bgm:loop-end-frame", (int32_t)track->loop_end_frame);
     track->volume = volume;
     track->write_offset = 0;
-    track->write_window_start = 0;
     track->play_offset = 0;
-    track->buffered_bytes = 0;
 
     /* 4096D0 creates the 1 MiB stream buffer and 4099C0 supplies one 0x8000
        byte block before playback.  The worker keeps the ring filled after
@@ -1031,7 +1068,6 @@ static int kinoko_bgm_prepare_track_default_math(uint32_t handle, const char *pa
         kinoko_bgm_release_track_locked();
         return 0;
     }
-    track->buffered_bytes = RETDEC_BGM_CHUNK_BYTES;
     kinoko_bgm_apply_state_volume(track, track->volume);
     kinoko_trace("bgm:prepared");
     return 1;
@@ -1059,7 +1095,7 @@ static void retire_playback_request(uint32_t handle) {
 
 static void release_playback_handle(HandleTable& handles, uint32_t handle) {
     if (kinoko_audio_handle_lookup(&handles, handle)) {
-        handles.storage->buffers[handle & 0xffffu].reset();
+        handles.storage->slots[handle & 0xffffu].buffer.reset();
         handles.live_handles->remove(handle);
         --handles.live_count;
     }
@@ -1094,6 +1130,8 @@ static bool load_pending_request_locked(ManagerRecord& manager, HandleQueue::ite
         buffer.ready = 1;
         g_kinoko_bgm_track.start_time = buffer.start_time;
         g_kinoko_bgm_track.start_pending = buffer.playback_state == 0;
+        if (buffer.fade_pending)
+            kinoko_bgm_begin_fade_locked(&g_kinoko_bgm_track, buffer.fade_duration, buffer.fade_to, 0, false);
     }
     auto& destination = ready ? *manager.active.head : *manager.retired.head;
     destination.splice(destination.end(), *manager.pending.head, request);
@@ -1110,6 +1148,10 @@ static void kinoko_bgm_process_pending_locked() {
             pending->pop_front();
             continue;
         }
+        // Keep the original start deadline. Only the current song can wait
+        // here, and the frame loop continues servicing all outgoing voices.
+        if (!kinoko_web_music_ready(kinoko_audio_buffer_path(buffer))) break;
+        advance_pending_fade(*buffer, kinoko_clock_milliseconds());
         kinoko_trace_audio_text("bgm:queued-path", kinoko_audio_buffer_path(buffer));
         load_pending_request_locked(manager, pending->begin(), *buffer, buffer->looping);
     }
@@ -1139,16 +1181,7 @@ static void start_due_track(BgmTrack& track, uint32_t now) {
     }
 }
 
-static void kinoko_bgm_service_track(BgmTrack *track)
-{
-
-    uint32_t play_cursor;
-    uint32_t write_cursor;
-    uint32_t consumed;
-    uint32_t write_boundary;
-    uint32_t write_limit;
-    int in_write_window;
-
+static void kinoko_bgm_service_track(BgmTrack* track) {
     if (track == NULL || track->buffer.get() == NULL)
         return;
     /* 409A11 stops a non-looping stream on the update after a short read.
@@ -1164,45 +1197,23 @@ static void kinoko_bgm_service_track(BgmTrack *track)
         if (!track->started)
             return;
     }
-    play_cursor = 0;
-    write_cursor = 0;
-    // SDL exposes the source bytes submitted to its converter. Both legacy
-    // cursors use that synchronized boundary; queued PCM is already copied.
-    play_cursor = write_cursor = static_cast<uint32_t>(track->buffer->position());
-    if (track->started && track->play_offset == 0) {
-        kinoko_trace_i32("bgm:play-cursor", (int32_t)play_cursor);
-        kinoko_trace_i32("bgm:write-cursor", (int32_t)write_cursor);
+    const auto cursor = static_cast<uint32_t>(track->buffer->position());
+    if (track->play_offset == 0) {
+        kinoko_trace_i32("bgm:play-cursor", static_cast<int32_t>(cursor));
+        kinoko_trace_i32("bgm:write-cursor", static_cast<int32_t>(cursor));
     }
-    play_cursor &= track->buffer_bytes - 1;
-    write_cursor &= track->buffer_bytes - 1;
-    consumed = play_cursor >= track->play_offset
-        ? play_cursor - track->play_offset
-        : track->buffer_bytes - track->play_offset + play_cursor;
-    if (consumed > track->buffered_bytes)
-        consumed = track->buffered_bytes;
-    track->buffered_bytes -= consumed;
-    track->play_offset = play_cursor;
-    /* 4099C0 gates the next block with DirectSound's write cursor.  The two
-       fields at 1340/1344 are the next and previous 0x8000-byte boundaries;
-       advancing the previous boundary is what prevents a fast worker from
-       repeatedly overwriting data ahead of the hardware cursor. */
-    in_write_window = 0;
-    if (write_cursor >= track->write_window_start) {
-        write_limit = track->write_offset;
-        if (write_limit <= track->write_window_start)
-            write_limit += track->buffer_bytes;
-        if (write_cursor < write_limit)
-            in_write_window = 1;
-    }
-    if (in_write_window &&
-        !(track->source_ended && !track->looping)) {
-        write_boundary = track->write_offset;
-        if (!kinoko_bgm_fill_chunk(track, RETDEC_BGM_CHUNK_BYTES))
-            return;
-        kinoko_trace_i32("bgm:service-filled", (int32_t)track->handle);
-        track->write_window_start = write_boundary;
-        track->buffered_bytes += RETDEC_BGM_CHUNK_BYTES;
-    }
+    track->play_offset = cursor;
+    // Web Audio consumes PCM while the single game thread loads a room.
+    // Keep 3-4 blocks queued on loops, refilling at most one per tick.
+    // A finite cue still refills only in its final block: reading its end
+    // early would move the original stop-on-short-read event forward.
+    constexpr uint32_t loop_blocks = 4;
+    static_assert(loop_blocks * RETDEC_BGM_CHUNK_BYTES < RETDEC_BGM_BUFFER_BYTES);
+    const auto ahead = (track->write_offset - cursor) & (track->buffer_bytes - 1);
+    const auto threshold = track->looping ? loop_blocks - 1u : 1u;
+    if (ahead == 0 || ahead > threshold * RETDEC_BGM_CHUNK_BYTES) return;
+    if (kinoko_bgm_fill_chunk(track, RETDEC_BGM_CHUNK_BYTES))
+        kinoko_trace_i32("bgm:service-filled", static_cast<int32_t>(track->handle));
 }
 
 static void kinoko_bgm_service_all_locked(void)
@@ -1246,9 +1257,6 @@ static void kinoko_bgm_stop(int reset_position)
 static bool kinoko_audio_manager_list_init(QueueRecord& queue) {
     try { queue.head=new HandleQueue;return true; } catch(const std::bad_alloc&) { return false; }
 }
-static void kinoko_audio_list_push(HandleQueue* list, std::uint32_t value) {
-    if(list) list->push_back(value);
-}
 static bool kinoko_audio_list_pop(HandleQueue* list,std::uint32_t* value) {
     if(!list || list->empty()) return false;
     if(value) *value=list->front();list->pop_front();return true;
@@ -1270,29 +1278,44 @@ static BufferRecord* kinoko_audio_handle_lookup(HandleTable* manager,
     if (!manager) return nullptr;
     const auto index = handle & 0xffffu;
     const auto generation = handle >> 16;
-    if(!manager->storage || index>=manager->storage->buffers.size()) return nullptr;
-    if(manager->storage->generations[index]!=generation) return nullptr;
-    return manager->storage->buffers[index].get();
+    if (!manager->storage || index >= manager->storage->slots.size()) return nullptr;
+    const auto& slot = manager->storage->slots[index];
+    return slot.generation == generation ? slot.buffer.get() : nullptr;
 }
 
-static bool kinoko_audio_handle_create(HandleTable* manager,std::uint32_t* output) {
-    if(!manager || !output) return false;
+static bool kinoko_audio_handle_create(HandleTable* manager, std::uint32_t* output) {
+    if (!manager || !manager->live_handles || !output) return false;
     try {
-        if(!manager->storage) manager->storage=new BufferStore;
-        auto& store=*manager->storage;
-        const size_t count=store.buffers.size();
-        if(count>0xffffu) return false;
-        auto buffer=std::make_unique<BufferRecord>();
+        if (!manager->storage) manager->storage = new BufferStore;
+        auto& slots = manager->storage->slots;
+        // A request owns its slot through the last fade and decoder cleanup.
+        // Retired slots are reusable, so the 16-bit index limits simultaneous
+        // requests instead of the number of songs played during a session.
+        size_t index = slots.size();
+        if (manager->live_count < slots.size()) {
+            const auto available = std::find_if(slots.begin(), slots.end(),
+                [](const BufferStore::Slot& slot) { return !slot.buffer; });
+            index = available - slots.begin();
+        }
+        if (index > 0xffffu) return false;
+        if (index == slots.size()) slots.emplace_back();
+        auto& slot = slots[index];
+        auto buffer = std::make_unique<BufferRecord>();
         kinoko_audio_buffer_initialize(buffer.get());
-        auto generation=(manager->next_generation+1)&0xffffu;
-        if(!generation) generation=1;
-        const uint32_t handle=static_cast<uint32_t>(count)|(generation<<16);
-        store.buffers.reserve(count+1);store.generations.reserve(count+1);
-        kinoko_audio_list_push(manager->live_handles,handle);
-        store.generations.push_back(generation);store.buffers.push_back(std::move(buffer));
-        manager->next_generation=generation;
-        ++manager->live_count;*output=handle;return true;
-    } catch(const std::bad_alloc&) { return false; }
+        // Increment the generation of this slot, including across a wrap of
+        // the manager counter. The last handle must no longer resolve.
+        const auto previous = slot.generation ? slot.generation : manager->next_generation;
+        const uint32_t generation = previous == 0xffffu ? 1u : previous + 1u;
+        const uint32_t handle = static_cast<uint32_t>(index) | (generation << 16);
+        // Allocate the list node before publishing the new slot owner.
+        manager->live_handles->push_back(handle);
+        slot.generation = generation;
+        slot.buffer = std::move(buffer);
+        manager->next_generation = generation;
+        ++manager->live_count;
+        *output = handle;
+        return true;
+    } catch (const std::bad_alloc&) { return false; }
 }
 
 
@@ -1355,7 +1378,7 @@ static bool prepare_playback_request(ManagerRecord& manager, uint32_t handle, co
     buffer->fade_duration = 0;
     buffer->successor = 0;
 
-    if (queued) {
+    if (queued || !kinoko_web_music_ready(path)) {
         audio_workers.notify_loader();
         return true;
     }
@@ -1441,6 +1464,12 @@ int32_t kinoko_audio_set_bgm_volume(float gain) {
     return 1;
 }
 
+#ifdef K6_DEBUG
+extern "C" EMSCRIPTEN_KEEPALIVE uint32_t k6_bgm_slots() {
+    const auto* store = g_kinoko_audio_manager_state.handles.storage;
+    return store ? store->slots.size() : 0;
+}
+#endif
 extern "C" void kinoko_web_audio_tick() {
     if (!audio_workers.is_running()) return;
     CriticalLock lock(&audio_workers.lock);
@@ -1543,6 +1572,7 @@ int32_t kinoko_audio_stop_bgm(void) {
         uint32_t handle = (uint32_t)active_bgm_handle();
         kinoko_bgm_stop_for_handle(handle);
         kinoko_bgm_release_for_handle(handle);
+        kinoko_web_music_ready(nullptr);
     }
     return 0;
 }

@@ -10,6 +10,8 @@ KinokoCollisionState *kinoko_game_collision_state(void);
 void kinoko_game_initialize_callback(KinokoScriptCallback *callback);
 int32_t kinoko_game_load_map_file(const char *path);
 int32_t kinoko_game_release_map_state(void);
+/* Process script teardown requests once the current game frame has returned. */
+int32_t kinoko_script_collect_after_reset(void);
 void kinoko_game_split_path(const char *path, char *directory);
 #ifdef __cplusplus
 }

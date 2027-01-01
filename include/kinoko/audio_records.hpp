@@ -44,8 +44,11 @@ struct BufferRecord {
 };
 using HandleQueue=std::list<std::uint32_t>;
 struct BufferStore {
-    std::vector<std::unique_ptr<BufferRecord>> buffers;
-    std::vector<std::uint32_t> generations;
+    struct Slot {
+        std::unique_ptr<BufferRecord> buffer;
+        std::uint32_t generation = 0;
+    };
+    std::vector<Slot> slots;
 };
 struct QueueRecord {
     HandleQueue* head;

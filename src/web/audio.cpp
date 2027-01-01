@@ -5,6 +5,13 @@
 #include <algorithm>
 #include <cstring>
 #include <utility>
+// The packaged browser loader can defer a complete compressed music file.
+// Loose builds and the standalone HTML always have the full archive.
+EM_JS(int, kinoko_web_music_ready, (const char* path), {
+    if (!Module['musicReady']) return 1;
+    return Module['musicReady'](path ? UTF8ToString(path) : "") ? 1 : 0;
+});
+
 namespace kinoko::audio {
 namespace {
 EM_JS(void, web_attach,(unsigned id,unsigned rate,unsigned channels,unsigned bits,

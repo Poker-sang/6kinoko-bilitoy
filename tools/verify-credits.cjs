@@ -32,11 +32,13 @@ run(async({browser,open,errors,out,path})=>{
   assert.equal(await page.locator('.credit-banner img').evaluate(el=>el.naturalWidth),252);
   const links=await page.locator('#credits a').evaluateAll(list=>list.map(el=>[el.href,el.target,el.rel]));
   const profile='https://github.com/Poker-sang';
-  assert.deepEqual(links.map(l=>l[0]),['https://tasofro.net/6kinoko/index.html',profile,
+  const author='https://space.bilibili.com/8528315/';
+  const toy=await page.locator('#shell[data-toy]').count()===1;
+  assert.deepEqual(links.map(l=>l[0]),toy?[author]:['https://tasofro.net/6kinoko/index.html',author,
     ...['bilitoy','modern','rebuild','tas'].map(s=>profile+'/6kinoko-'+s)]);
   assert.ok(links.every(l=>l[1]==='_blank'&&l[2]==='noopener noreferrer'));
   assert.equal(await page.locator('#credits .copy-url').count(),links.length);
-  for(const word of ['© 2010 黄昏フロンティア','上海アリス幻樂団','GPT 6.3 Astra','モタ','ziki_7']){
+  for(const word of ['扑克','UID 8528315','黄昏边境','6kinoko-modern','6kinoko-rebuild','6kinoko-tas','© 2010 黄昏フロンティア','上海アリス幻樂団','GPT 6.3 Astra','モタ','ziki_7']){
     assert.ok((await page.locator('#credits').innerText()).includes(word),word);
   }
   const dimensions=[[844,390],[390,844],[320,568],[555,375],[568,320],[667,375],[740,360],
@@ -48,7 +50,7 @@ run(async({browser,open,errors,out,path})=>{
       const el=s=>document.querySelector(s),c=el('#credits'),scroll=el('#credit-scroll');
       scroll.scrollTop=0;
       const rect=c.getBoundingClientRect();
-      const overflow=[...c.querySelectorAll('a,button,.credit-link,.web-staff,.original')].filter(node=>node.scrollWidth>node.clientWidth+1).map(node=>node.className||node.id||node.innerText);
+      const overflow=[...c.querySelectorAll('a,button,.credit-link,.toy-attribution,.web-staff,.original')].filter(node=>node.scrollWidth>node.clientWidth+1).map(node=>node.className||node.id||node.innerText);
       return {over:scroll.scrollHeight-scroll.clientHeight,overflow,width:scroll.scrollWidth-scroll.clientWidth,
         safe:rect.left>=0&&rect.right<=innerWidth+.5&&rect.top>=0&&rect.bottom<=innerHeight+.5,
         screen:[el('#screen').width,el('#screen').height]};
@@ -67,15 +69,15 @@ run(async({browser,open,errors,out,path})=>{
   await page.evaluate(()=>{
     Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async url=>{window.copiedUrl=url;}}});
   });
-  await page.locator('#credits .current-repo button').tap();
-  assert.equal(await page.evaluate(()=>window.copiedUrl),links[2][0]);
+  await page.locator('#credits .web-staff .author button').tap();
+  assert.equal(await page.evaluate(()=>window.copiedUrl),author);
   assert.equal(await page.locator('#credit-status').innerText(),'已复制链接');
   await tap('credit-clear');
   await page.evaluate(()=>{Object.defineProperty(navigator,'clipboard',{configurable:true,value:undefined});});
-  await page.locator('#credits .current-repo button').tap();
+  await page.locator('#credits .web-staff .author button').tap();
   await check('#credit-url');
-  assert.equal(await page.inputValue('#credit-url'),links[2][0]);
-  assert.equal(await page.locator('#credit-url').evaluate(e=>e.selectionEnd-e.selectionStart),links[2][0].length);
+  assert.equal(await page.inputValue('#credit-url'),author);
+  assert.equal(await page.locator('#credit-url').evaluate(e=>e.selectionEnd-e.selectionStart),author.length);
   await shot('manual-copy');
   await esc();
   await check('#credits');

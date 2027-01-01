@@ -12,7 +12,8 @@ ui.innerHTML=`
   <button id="toy-rank" aria-pressed="false">总分榜</button>
 </div>
 <section id="toy-cloud-pane">
-  <label class="toy-switch"><span>自动同步存档</span><input id="toy-auto" type="checkbox" role="switch"></label>
+  <label class="toy-switch"><span>自动同步存档</span><input id="toy-auto" type="checkbox" role="switch" aria-describedby="toy-consent"></label>
+  <p id="toy-consent">开启后，游戏存档和按键配置会同步到当前 B 站账号，用于跨设备继续游玩。可随时关闭。</p>
   <p id="toy-sync" role="status"></p>
   <button id="toy-resolve" class="primary" hidden>对比存档</button>
   <p id="toy-local"></p>
@@ -65,6 +66,47 @@ function loadSdk(){
   }
   return sdkPromise;
 }
+// The app's capsule and bottom interaction bar are not exposed by CSS env().
+// Apply SDK insets in CSS pixels. The host layout maps all four sides through
+// its own rotation and keeps the original 640 x 480 render target unchanged.
+async function followContainer() {
+  const sdk=await loadSdk();
+  if(typeof sdk.getContainerState!=='function')return;
+  const root=document.documentElement.style;
+  let last='',revision=0;
+  function apply(state) {
+    const area=state?.safeArea;
+    if(!area)return;
+    const values=[area.top,area.right,area.bottom,area.left];
+    if(!values.every(n=>Number.isFinite(n)&&n>=0)||
+       area.top+area.bottom>=innerHeight||area.left+area.right>=innerWidth)return;
+    revision++;
+    const signature=values.join(',');
+    if(signature===last)return;
+    last=signature;
+    ['t','r','b','l'].forEach((side,i)=>root.setProperty('--safe-'+side,values[i]+'px'));
+    layout();
+  }
+  // A late initial response must not undo a newer rotation event.
+  const update=async()=>{
+    const id=++revision;
+    try{
+      const current=await sdk.getContainerState();
+      if(id===revision)apply(current);
+    }catch(_){ /* A normal browser has no Toy container. */ }
+  };
+  update();
+  if(typeof sdk.onContainerChange==='function'){
+    try{sdk.onContainerChange(apply);return;}catch(_){ /* Older host. */ }
+  }
+  let timer;
+  window.addEventListener('resize',()=>{
+    clearTimeout(timer);
+    timer=setTimeout(update,120);
+  });
+}
+followContainer().catch(()=>{}); // Local play remains available without the SDK.
+
 let retryAfter=0,failures=0;
 function waitText(){
   const n=Math.ceil((retryAfter-Date.now())/1000);

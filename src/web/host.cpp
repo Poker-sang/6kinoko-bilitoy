@@ -34,6 +34,9 @@ namespace {
 uint64_t game_ms = 0;
 uint32_t next_delay = 0, touch = 0;
 bool quit = false, started = false;
+#ifdef K6_DEBUG
+uint32_t collections = 0;
+#endif
 std::array<uint8_t,256> physical{};
 EM_JS(void, web_message, (int error, const char* title,const char* text), {
     Module['onMessage'](error, UTF8ToString(title), UTF8ToString(text));
@@ -132,6 +135,11 @@ EMSCRIPTEN_KEEPALIVE int k6_frame(uint32_t keys) try {
     kinoko_web_audio_tick();
     if(state.scene_load_failed.load()) return fail("Scene load failed");
     if(quit || !state.is_running()) return -1;
+#ifdef K6_DEBUG
+    collections += kinoko_script_collect_after_reset();
+#else
+    kinoko_script_collect_after_reset();
+#endif
     auto delay=std::exchange(next_delay,0u);
     game_ms+=delay;
     return static_cast<int>(delay);
@@ -144,6 +152,7 @@ EMSCRIPTEN_KEEPALIVE const KinokoInputPublishedState* k6_input() {
     return &kinoko_game_objects()->input->published;
 }
 EMSCRIPTEN_KEEPALIVE int k6_frame_count() { return kinoko_application_frame_count(); }
+EMSCRIPTEN_KEEPALIVE uint32_t k6_gc_count() { return collections; }
 #endif
 
 // The subset of SDL3 used at the portable engine boundary, backed by MEMFS.

@@ -2,6 +2,7 @@
 from pathlib import Path
 import argparse
 import hashlib
+import re
 import zipfile
 
 folder = Path(__file__).resolve().parent
@@ -28,6 +29,17 @@ with zipfile.ZipFile(source) as original:
     page = original.read("index.html").decode()
     if page.count("</head>") != 1 or "bilitoy." in page or 'id="scroll"' not in page:
         raise ValueError("Expected a portable 6kinoko ZIP")
+    # Keep attribution and license notices in full. Only the creator's
+    # first-party profile is interactive in the Toy distribution.
+    def credit(match):
+        label = match.group(1).replace("原作官网", "原作")
+        return '<span class="toy-attribution">' + label + '</span>'
+    page, count = re.subn(
+        r'<a href="https://(?:github\.com/|tasofro\.net/)[^"]*"[^>]*>(.*?)</a>'
+        r'<button class="copy-url"[^>]*>.*?</button>', credit, page)
+    if count != 5 or re.findall(r'<a +href="([^"]+)"', page) != ["https://space.bilibili.com/8528315/"]:
+        raise ValueError("Review changed credit links before packaging for Toy")
+    page = page.replace('id="shell" class=', 'id="shell" data-toy class=')
     app, = [n for n in original.namelist() if n.startswith("app.") and n.endswith(".js")]
     tag = f'<script defer src="./{app}"></script>'
     if page.count(tag) != 1 or b"SaveStore.sync.prepare" not in original.read(app):

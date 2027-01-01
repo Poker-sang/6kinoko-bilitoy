@@ -4,7 +4,11 @@ import argparse
 import base64
 import hashlib
 import re
+import sys
 import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import streaming
 
 root=Path(__file__).resolve().parents[1]
 parser=argparse.ArgumentParser()
@@ -27,10 +31,10 @@ clean=source(js).replace(js.with_suffix('.data').as_posix(),'kinoko.data')
 clean=re.sub(r'([\'"])[A-Za-z]:/[^\'"\n]*?/runtime-builds/[^\'"\n]*/kinoko\.data\1',r'\1kinoko.data\1',clean)
 js.write_text(clean,encoding='utf-8',newline='\n')
 notices=['6kinoko · Browser port','Engine from 6kinoko-modern, based on ebc979db (Poker).',
-         '6kinoko-bilitoy: https://github.com/Poker-sang/6kinoko-bilitoy',
-         'Web port: Poker-sang (https://github.com/Poker-sang). Assistance: GPT 6.3 Astra.',
+         '6kinoko-bilitoy · 6kinoko-modern · 6kinoko-rebuild · 6kinoko-tas',
+         '网页移植与维护　扑克 · UID 8528315（https://space.bilibili.com/8528315/）',
+         '开发与汉化协助　GPT 6.3 Astra',
          '魔理沙と６つのキノコ / New Super Marisa Land © 2010 黄昏フロンティア (Twilight Frontier).',
-         'https://tasofro.net/6kinoko/index.html',
          'Illustration: モタ. Music: うに, ziki_7. Touhou Project: 上海アリス幻樂団 / ZUN.',
          'This is an unofficial browser port. The game artwork, audio and other game data',
          'are separate from the engine license and belong to their respective owners.','']
@@ -68,14 +72,16 @@ def published_files():
         if tag.isdigit():tag=hashlib.sha256(payload).hexdigest()[:32]
         names[name]=p.stem+'.'+tag+p.suffix
         built[names[name]]=payload
+        return names[name]
     for name in files:
-        if name not in ('kinoko.js','index.html','shell.css'):
+        if name not in ('kinoko.js','kinoko.data','delivery.js','index.html','shell.css'):
             emit(name,(web/name).read_bytes())
-    # The module references these two files by their complete base names.
-    loader=source(js)
-    for name in ('kinoko.wasm','kinoko.data'):
-        if name not in loader:raise RuntimeError('Unknown Emscripten loader format for '+name)
-        loader=loader.replace(name,names[name])
+    wasm=names['kinoko.wasm']
+    plan=streaming.partition((web/'kinoko.data').read_bytes(),built[wasm],wasm,emit)
+    # getPreloadedPackage supplies the original virtual file, including all
+    # byte offsets. Emscripten never fetches a second copy of kinoko.data.
+    loader=source(js).replace('kinoko.wasm',wasm)
+    loader=streaming.wrap(loader,source(web/'delivery.js'),plan)
     emit('kinoko.js',loader.encode())
     styles=source(web/'shell.css')
     for name,new in names.items():styles=styles.replace('./'+name,'./'+new)

@@ -55,6 +55,7 @@ run(async({browser,open,errors,out,path,url})=>{
   await page.waitForFunction(()=>document.querySelector('#license-text').textContent.includes('MIT License'));
   const notices=await page.locator('#license-text').textContent();
   assert.ok(notices.includes('Copyright (c) 2026 Poker')&&notices.includes('GPT 6.3 Astra'));
+  assert.ok(notices.includes('扑克 · UID 8528315')&&notices.includes('https://space.bilibili.com/8528315/'));
   assert.ok(notices.includes('SIL OPEN FONT LICENSE')&&notices.includes('libvorbis'));
   await shot('licenses');
   await back();assert.ok(await isVisible('credits'));

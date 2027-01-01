@@ -31,6 +31,8 @@ const b=slot('marisaB.dat',1200),c=slot('marisaC.dat',3050);
 const initial={'marisaA.dat':a,'marisaB.dat':b};
 const stub=`window.toy={
   isSupport:async method=>method!==window.unsupported,
+  async getContainerState(){return {safeArea:{top:54,bottom:76,left:0,right:0}};},
+  onContainerChange(fn){window.pushInsets=fn;return ()=>{window.pushInsets=null;};},
   async getCloudStorage(keys){
     calls.push(['get',keys]);
     if(window.slow)await new Promise(resolve=>window.finishRead=resolve);
@@ -100,12 +102,39 @@ run(async({browser,out,errors})=>{
   await page.goto(fakeOrigin);await ready();await pane();
   await text('local','槽位 A、槽位 B');
   assert.equal(sdkLoads,1);
+  assert.deepEqual((await calls()).map(v=>v[0]),['get'],'Default-on cloud restore');
+  assert.equal(await page.locator('#toy-auto').isChecked(),true);
+  assert.equal(await page.locator('#toy-first-auto').count(),0);
+  assert.ok((await page.locator('#toy-consent').innerText()).includes('按键配置'));
+  await tap('#resume');
+  await page.waitForFunction(()=>typeof window.pushInsets==='function');
+  async function checkInsets(top,right,bottom,left,rotated=false) {
+    const boxes=await page.evaluate(()=>['options','sound','rotate','full','auto','screen','stick','run','jump','item','pause'].map(id=>{
+      const {left,right,bottom,top}=document.getElementById(id).getBoundingClientRect();
+      return {id,left,right,bottom,top,w:innerWidth,h:innerHeight};
+    }));
+    for(const b of boxes)assert.ok(b.top>=top-1&&b.left>=left-1&&b.bottom<=b.h-bottom+1&&b.right<=b.w-right+1,JSON.stringify(b));
+    const s=boxes.find(b=>b.id==='screen');
+    const width=s.right-s.left,height=s.bottom-s.top;
+    // DOM measurements follow the visual rotation, unlike the canvas buffer.
+    assert.ok(Math.abs(rotated?width*4-height*3:width*3-height*4)<.5,JSON.stringify(s));
+    assert.deepEqual(await page.locator('#screen').evaluate(c=>[c.width,c.height]),[640,480]);
+  }
+  await checkInsets(54,0,76,0);await shot('safe-portrait');
+  await tap('#rotate');await checkInsets(54,0,76,0,true);await shot('safe-rotated');await tap('#rotate');
+  await page.setViewportSize({width:844,height:390});
+  await page.evaluate(()=>pushInsets({safeArea:{top:45,right:24,bottom:38,left:36}}));
+  await checkInsets(45,24,38,36);await shot('safe-landscape');
+  await page.evaluate(()=>pushInsets({safeArea:{top:0,right:0,bottom:0,left:0}}));
+  await page.setViewportSize({width:390,height:844});
+  await page.reload();await ready();await pane();
+  assert.ok(await page.locator('#toy-auto').isChecked());
   assert.deepEqual((await calls()).map(v=>v[0]),['get']);
   await page.evaluate(()=>window.calls=[]);
   await button('rank');await text('score','20,400');
   await button('submit');await text('review','20,400');
   await button('cancel');
-  assert.equal(sdkLoads,1);assert.deepEqual(await calls(),[]);
+  assert.equal(sdkLoads,2);assert.deepEqual(await calls(),[]);
   await button('submit');await text('review','20,400');
   await button('accept');await text('status','已提交');
   assert.deepEqual(await calls(),[['submit',{board:1,score:20400}]]);
@@ -163,7 +192,7 @@ run(async({browser,out,errors})=>{
   await button('download');await text('status','不可用');console.log('SDK fallback',await inspect());
   await tap('#resume');assert.equal(await page.locator('#layer').isVisible(),false);
   assert.deepEqual(await stored(),{...initial,'marisaC.dat':c});
-  assert.deepEqual(requests,[]);assert.equal(sdkLoads,4);
+  assert.deepEqual(requests,[]);assert.equal(sdkLoads,5);
   // Exercise the exact SaveStore callback on a separate browser storage
   // snapshot, without accessing a real account or depending on a clock.
   denySdk=false;
@@ -430,10 +459,10 @@ run(async({browser,out,errors})=>{
   const loads=sdkLoads;
   await start({},cloud);await ready();
   await commit({'marisaA.dat':newer});await page.waitForTimeout(400);
-  assert.deepEqual(await methods(),[]);assert.equal(sdkLoads,loads);
+  assert.deepEqual(await methods(),[]);assert.equal(sdkLoads,loads+1);
   await tap('#options');await pick(a);await applyDat();await ready();
   assert.deepEqual(await stored(),{[A]:a});
-  assert.deepEqual(await methods(),[]);assert.equal(sdkLoads,loads);
+  assert.deepEqual(await methods(),[]);assert.equal(sdkLoads,loads+2);
   assert.equal(await page.evaluate(k=>localStorage.getItem(k),pendingKey),null);
   assert.deepEqual(requests,[]);
   console.log('PASS startup, automatic saves, branch choices, offline retry, timeout, damaged data, opt-out');

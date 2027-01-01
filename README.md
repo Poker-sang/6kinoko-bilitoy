@@ -2,6 +2,8 @@
 
 《魔理沙と６つのキノコ》（New Super Marisa Land）的非官方网页移植。用 Emscripten 将 [6kinoko-modern](https://github.com/Poker-sang/6kinoko-modern) 的 C++ 引擎和 Squirrel 2.2.2 编译为 WebAssembly，配合 WebGL 2 和 Web Audio 运行。手机、平板和电脑共用一套引擎，画面保持原作的 640 × 480。
 
+[在哔哩哔哩上玩《魔理沙与六个蘑菇》](https://www.bilibili.com/toy/6kinoko/index.html) · [手机操作](#手机操作与存档时光机) · [构建准备](#构建准备)
+
 **此仓库公开源代码，不提供游戏资源、存档或可玩包。** 首次公开时从源码快照建立独立历史。原版资料见黄昏边境的[作品页](https://tasofro.net/6kinoko/index.html)。
 
 ## 网页版
@@ -47,10 +49,10 @@ BiliToy 自动同步开启时，导入 DAT 后会尝试同步这个槽位。云�
 
 ```powershell
 ./tools/build.ps1 -Offline
-python tools/serve.py --open
+python tools/serve.py --release --open
 ```
 
-`release/6kinoko-web.zip` 可解压后部署到静态主机，请保留完整目录和指纹文件名，并为 `.wasm` 配置 `application/wasm`。单文件 `release/6kinoko-offline.html` 供本地使用。开发构建使用 `./tools/build.ps1 -Channel dev`。浏览器检查脚本位于 `tools/`，需自行安装 `playwright-core`，默认通过 Edge 在本机回环地址运行。
+`release/6kinoko-web.zip` 可解压后部署到静态主机，请保留完整目录和指纹文件名，并为 `.wasm` 配置 `application/wasm`。`--release` 直接预览这个 ZIP 的分批加载。不带此参数时，本地服务从 `runtime-builds` 读取完整预载版本。首批包含共用页、开场曲、第一世界地图、首关与短曲，后续音乐优先下载当前场景所需的曲目。请保留所有 `.data` 文件。单文件 `release/6kinoko-offline.html` 供本地使用。开发构建使用 `./tools/build.ps1 -Channel dev`。浏览器检查脚本位于 `tools/`，需自行安装 `playwright-core`，默认通过 Edge 在本机回环地址运行。
 
 ## 可安装的独立网页版
 
@@ -62,7 +64,7 @@ PWA 不包含 B 站服务。通用包、Toy 包和单文件版均不会注册此
 
 普通网站直接使用通用 ZIP。所有 B 站适配代码都在 [platform/bilitoy](platform/bilitoy/README.md) 中。构建通用包后，可运行 `python platform/bilitoy/package.py web` 另生成 `release/6kinoko-toy.zip`。高音质构建使用参数 `hq`。平台包只在入口添加单独的 JS 和 CSS，游戏和本地存档格式保持不变。
 
-BiliToy 包默认开启云存档。顶 SAVE 方块并成功保存到本机后，会自动上传该槽位。启动时会从云端恢复本机空槽。每个槽位独立记录 DAT 的 SHA-256 和保存时间。能确认一份存档由另一份继续游玩而来时，自动保留后续进度。两端分别玩出了不同的进度，或旧档缺少可核对的记录时，由玩家逐槽选择。日期和分数只供参考。断网时保留本机存档，重新联网或下次启动时尝试补传。可在「设置 → B 站服务 → 云存档」关闭自动同步，手动备份和恢复仍可用。排行榜只在手动确认后提交，含导入进度，仅供娱乐。现有自动化验证使用本地模拟接口，尚未在 B 站线上联调。
+BiliToy 包默认开启云存档。顶 SAVE 方块并成功保存到本机后，会自动上传该槽位。启动时会从云端恢复本机空槽。每个槽位独立记录 DAT 的 SHA-256 和保存时间。能确认一份存档由另一份继续游玩而来时，自动保留后续进度。两端分别玩出了不同的进度，或旧档缺少可核对的记录时，由玩家逐槽选择。日期和分数只供参考。断网时保留本机存档，重新联网或下次启动时尝试补传。可在「设置 → B 站服务 → 云存档」关闭自动同步，手动备份和恢复仍可用。排行榜只在手动确认后提交，含导入进度，仅供娱乐。正式版已确认默认开启同步，启动时能正常读取云端状态。自动上传与冲突处理使用模拟接口验证，尚未用真实账号验证跨设备恢复。
 
 ## 相关项目与署名
 
@@ -74,6 +76,6 @@ BiliToy 包默认开启云存档。顶 SAVE 方块并成功保存到本机后，
 
 原作游戏 © 2010 [黄昏フロンティア（黄昏边境）](https://tasofro.net/6kinoko/index.html)。插画由モタ绘制，音乐作者为うに和 ziki_7。东方 Project 原作为上海アリス幻樂団（ZUN）。
 
-网页移植与维护由 [Poker-sang](https://github.com/Poker-sang) 主导。GPT 6.3 Astra 协助移植、中文排版和验证。本项目与原作社团无隶属关系。
+网页移植与维护由 [扑克](https://space.bilibili.com/8528315/)（UID 8528315）主导。GPT 6.3 Astra 协助移植、中文排版和验证。本项目与原作社团无隶属关系。
 
 本项目的自有代码采用 [MIT 许可](LICENSE)。第三方代码保留各自许可证，另见 [第三方说明](pack/THIRD_PARTY.txt)。游戏程序素材、图像、角色、音乐和字体等权利归各自权利人所有，代码许可不授予相应素材的再分发权。
